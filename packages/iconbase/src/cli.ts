@@ -49,7 +49,7 @@ const cmd = rest[0];
 try {
   if (!(cmd in ARITY)) {
     console.error(`不认识的命令:${cmd}\n\n${usage}`);
-    process.exit(1);
+    process.exit(2);
   }
   const want = ARITY[cmd];
   if (rest.length - 1 > want) {

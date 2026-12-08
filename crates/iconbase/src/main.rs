@@ -59,6 +59,12 @@ enum Cmd {
 }
 
 fn main() {
+    // 一个字都没给:把用法打到标准输出,退出码 1(跟 JS 那份一样)
+    if std::env::args().len() == 1 {
+        let mut cmd = <Cli as clap::CommandFactory>::command();
+        println!("{}", cmd.render_help());
+        std::process::exit(1);
+    }
     let cli = Cli::parse();
     let site = cli.site.clone().unwrap_or_else(|| SITE.to_string());
     let ib = Iconbase::with_base(cli.release.as_deref());
