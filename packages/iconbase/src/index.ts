@@ -82,9 +82,11 @@ export class Iconbase {
     }
     const term = termIcons(q, (search.icons || []).map((raw: any) => hydrate({ ...raw })), ctx, limit);
     const rank = new Map(term.map((m: any, i: number) => [m.id, i]));
+    // 同分按 id 排 —— 用码值顺序,不用 localeCompare(那跟语言环境走,两边会不一致)
     hits.sort(
       (a: any, b: any) =>
-        (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999) || a.id.localeCompare(b.id),
+        (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999) ||
+        (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     );
     return hits.slice(0, limit);
   }
@@ -96,7 +98,10 @@ export class Iconbase {
 
   /** 取图标(给内嵌用):id → data URI */
   async icons(ids: string | string[]): Promise<Record<string, string>> {
-    const list = Array.isArray(ids) ? ids : String(ids).split(',');
+    const list = (Array.isArray(ids) ? ids : String(ids).split(','))
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .sort(); // 排一下 —— 两边(Rust 与 JS)出来的顺序要一样
     const out: Record<string, string> = {};
     for (const id of list) {
       const svg = await this.release.icon(id);

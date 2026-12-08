@@ -62,8 +62,8 @@ pub fn hydrate(mut m: Icon) -> Icon {
 pub struct MatchCtx {
     /// id → 中文名
     pub zh: HashMap<String, String>,
-    /// 词 → id
-    pub vocab: HashMap<String, String>,
+    /// 词 → id(**按词表里的次序**):词一样长时取哪一个,靠的就是这个顺序
+    pub vocab: Vec<(String, String)>,
     /// id → 概念名
     pub concept: HashMap<String, String>,
     /// 概念名 → 同概念的 id
@@ -90,12 +90,16 @@ pub struct Extra {
 ///
 /// 前缀是「对象」→「对象存储」;包含是「pad」→「ipad」(用户只打了后半截)。
 /// 短的更准 —— 「pad」该落到 ipad,不是 paddle。
-pub fn vocab_score(term: &str, vocab: &HashMap<String, String>) -> Option<(String, i32)> {
+///
+/// 词表是**有序**的:一样长的候选取哪一个,按词表里的次序 —— JS 那边的
+/// Map 是插入顺序,这边要是用散列就乱挑,两边结果会不一样。
+pub fn vocab_score(term: &str, vocab: &[(String, String)]) -> Option<(String, i32)> {
     let t = term.trim().to_lowercase();
     if t.is_empty() {
         return None;
     }
-    if let Some(id) = vocab.get(&t).or_else(|| vocab.get(&norm(&t))) {
+    let nt = norm(&t);
+    if let Some((_, id)) = vocab.iter().find(|(k, _)| k == &t || k == &nt) {
         return Some((id.clone(), 95));
     }
     let tl = t.chars().count();

@@ -13,7 +13,7 @@ pub use matching::{hay_of, hydrate, match_query, norm, score_entry, term_icons, 
 pub use matching::{Extra, Icon, MatchCtx};
 pub use release::{Concepts, Error, IconMeta, Index, Release, Result, RELEASE_BASE};
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use base64::Engine;
 
@@ -140,8 +140,12 @@ impl Iconbase {
     }
 
     /// 取图标(给内嵌用):id → data URI
-    pub fn icons(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
-        let mut out = HashMap::new();
+    ///
+    /// 用 BTreeMap —— 顺序按 id 排好,跟 JS 那份一样(散列的话每次都不一样)
+    pub fn icons(&self, ids: &[&str]) -> Result<BTreeMap<String, String>> {
+        let mut ids: Vec<&str> = ids.to_vec();
+        ids.sort_unstable();
+        let mut out = BTreeMap::new();
         for id in ids {
             let svg = self.release.icon(id)?;
             let uri = format!(

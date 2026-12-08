@@ -4,13 +4,21 @@
 import { Iconbase } from './index.js';
 import { RELEASE_BASE } from './release.js';
 
-const args = process.argv.slice(2);
+// '--' 之后都是位置参数(跟别处的命令行一个规矩)—— 搜以 '-' 开头的词时要用
+const argv = process.argv.slice(2);
+const cut = argv.indexOf('--');
+const args = cut < 0 ? argv : argv.slice(0, cut);
+const after = cut < 0 ? [] : argv.slice(cut + 1);
+
 const flag = (n: string, d: string | null = null) => {
   const i = args.indexOf(n);
   return i >= 0 ? args[i + 1] : d;
 };
 const has = (n: string) => args.includes(n);
-const rest = args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
+const rest = [
+  ...args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--'))),
+  ...after,
+];
 
 const SITE = flag('--site', 'https://x-cmd.com/iconbase');
 const release = flag('--release', RELEASE_BASE);
@@ -29,6 +37,9 @@ const usage = `iconbase —— 架构图图标库的命令行
   --site <地址>     站点基址(默认线上)
   --help            这段话`;
 
+// 每个命令要几个位置参数
+const ARITY: Record<string, number> = { api: 0, index: 0, search: 1, get: 1, compose: 1, icons: 0 };
+
 if (!rest.length || has('--help')) {
   console.log(usage);
   process.exit(has('--help') ? 0 : 1);
@@ -36,6 +47,17 @@ if (!rest.length || has('--help')) {
 
 const cmd = rest[0];
 try {
+  if (!(cmd in ARITY)) {
+    console.error(`不认识的命令:${cmd}\n\n${usage}`);
+    process.exit(1);
+  }
+  const want = ARITY[cmd];
+  if (rest.length - 1 > want) {
+    throw new Error(`多出来的参数:${rest.slice(1 + want).join(' ')}`);
+  }
+  if (want > 0 && !rest[1]) {
+    throw new Error(`「${cmd}」要一个参数`);
+  }
   if (cmd === 'api') {
     console.log(release);
     console.log(SITE);
@@ -43,7 +65,7 @@ try {
     const idx = await ib.index();
     for (const c of idx.cats || []) console.log(`${String(c.cat).padEnd(14)}${String(c.count).padStart(6)}`);
   } else if (cmd === 'search') {
-    const q = rest[1] || '';
+    const q = rest[1];
     const hits = await ib.search(q, Number(flag('--limit', '20')));
     if (!hits.length) {
       console.log(`没有匹配「${q}」的图标`);
@@ -56,7 +78,6 @@ try {
     }
   } else if (cmd === 'get') {
     const id = rest[1];
-    if (!id) throw new Error('要给图标 id');
     const svg = await ib.get(id);
     const out = flag('--out');
     if (out) {
@@ -64,11 +85,11 @@ try {
       writeFileSync(out, svg);
       console.log(`写到 ${out}`);
     } else {
-      console.log(svg);
+      // 原样输出 —— SVG 自带结尾换行,再补一个就重了(重定向到文件时要一字不差)
+      process.stdout.write(svg);
     }
   } else if (cmd === 'compose') {
     const kind = rest[1];
-    if (!kind) throw new Error('要给合成方式(badge / in / icon-text / text-icon / stack)');
     const svg = await ib.compose(kind, {
       icon: flag('--icon'),
       icons: flag('--icons'),
@@ -92,15 +113,12 @@ try {
       writeFileSync(out, svg);
       console.log(`写到 ${out}`);
     } else {
-      console.log(svg);
+      process.stdout.write(svg);
     }
   } else if (cmd === 'icons') {
     const ids = flag('--ids');
     if (!ids) throw new Error('要给 --ids');
-    console.log(JSON.stringify(await ib.icons(ids), null, 1));
-  } else {
-    console.error(`不认识的命令:${cmd}\n\n${usage}`);
-    process.exit(1);
+    console.log(JSON.stringify(await ib.icons(ids), null, 2));
   }
 } catch (err: any) {
   console.error(String(err.message || err));

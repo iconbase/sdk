@@ -29,3 +29,17 @@ jobs:
           node-version: '24'
       - run: npm install
       - run: npm test
+
+  # 对拍 —— 两份命令行,同一批请求,输出要逐字节相同
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install
+      - run: npm run build --workspace iconbase
+      - run: cargo build --release
+      - run: node scripts/parity.mjs
