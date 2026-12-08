@@ -1,0 +1,28 @@
+[package]
+name = "iconbase"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "iconbase 的命令行与库 —— 架构图图标库。数据从数据仓的 release 取,不依赖站点。"
+license = "Apache-2.0"
+repository = "https://github.com/iconbase/sdk"
+keywords = ["iconbase", "icons", "architecture-diagram", "svg", "cli"]
+categories = ["command-line-utilities"]
+readme = "README.md"
+
+[[bin]]
+name = "iconbase"
+path = "src/main.rs"
+
+[lib]
+name = "iconbase"
+path = "src/lib.rs"
+
+[dependencies]
+ureq = { version = "2.10", features = ["tls", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+flate2 = "1"
+tar = "0.4"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }

@@ -1,0 +1,241 @@
+[
+  {
+    "id": "",
+    "label": "原版",
+    "palette": [],
+    "sat": 0,
+    "light": 0.5
+  },
+  {
+    "id": "macaron",
+    "label": "马卡龙",
+    "palette": [
+      "#FFAAA5",
+      "#F8C8DC",
+      "#A8E6CF",
+      "#C3B1E1",
+      "#FFF1A8",
+      "#FFD3B6",
+      "#AED6F1"
+    ],
+    "sat": 0.42,
+    "light": 0.82,
+    "ink": "#8C6D8C",
+    "strokeScale": 1.15
+  },
+  {
+    "id": "morandi",
+    "label": "莫兰迪",
+    "palette": [
+      "#8C7A6E",
+      "#A3B18A",
+      "#B0B7C6",
+      "#C4AFA1",
+      "#C8B6C6",
+      "#D8C4B7"
+    ],
+    "sat": 0.26,
+    "light": 0.62,
+    "ink": "#6B5A50",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "nordic",
+    "label": "北欧",
+    "palette": [
+      "#D9A38F",
+      "#C9D6DE",
+      "#9FB6C4",
+      "#6B8FA3",
+      "#A9BC8F",
+      "#8FA3AE"
+    ],
+    "sat": 0.3,
+    "light": 0.66,
+    "ink": "#5A7080",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "wabi",
+    "label": "侘寂",
+    "palette": [
+      "#8C6D5B",
+      "#C9BBA6",
+      "#A08C7D",
+      "#7D8471",
+      "#4A5A45",
+      "#D8B6A2"
+    ],
+    "sat": 0.3,
+    "light": 0.56,
+    "ink": "#6B5647",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "memphis",
+    "label": "孟菲斯",
+    "palette": [
+      "#FF4B8B",
+      "#FFE14D",
+      "#FF9F1C",
+      "#2EC4B6",
+      "#3A86FF",
+      "#8338EC"
+    ],
+    "sat": 0.85,
+    "light": 0.58,
+    "ink": "#118AB2",
+    "strokeScale": 1.3
+  },
+  {
+    "id": "neon",
+    "label": "霓虹",
+    "palette": [
+      "#00F0FF",
+      "#FF2E88",
+      "#39FF14",
+      "#9B5CFF",
+      "#FFB800"
+    ],
+    "sat": 0.9,
+    "light": 0.6,
+    "ink": "#00F0FF",
+    "strokeScale": 1.25
+  },
+  {
+    "id": "neutral",
+    "label": "瑞士中性",
+    "palette": [
+      "#333333",
+      "#757575",
+      "#E0E0E0",
+      "#F5F5F5"
+    ],
+    "sat": 0,
+    "light": 0.4,
+    "ink": "#757575",
+    "strokeScale": 1.2
+  },
+  {
+    "id": "earthy",
+    "label": "大地",
+    "palette": [
+      "#8C6D5B",
+      "#A08C7D",
+      "#C9BBA6",
+      "#7D8471",
+      "#B08968",
+      "#6B705C"
+    ],
+    "sat": 0.3,
+    "light": 0.55,
+    "ink": "#6B5647",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "corporate",
+    "label": "冷调商务",
+    "palette": [
+      "#3D5A80",
+      "#4A6FA5",
+      "#6B7A8F",
+      "#8FA3AD",
+      "#5D737E",
+      "#46626F"
+    ],
+    "sat": 0.3,
+    "light": 0.5,
+    "ink": "#3D5A80",
+    "strokeScale": 1.15
+  },
+  {
+    "id": "jewel",
+    "label": "宝石",
+    "palette": [
+      "#1B6B5A",
+      "#1E5A8A",
+      "#8E2C3B",
+      "#B08A3E",
+      "#2E7D6B",
+      "#6B4E8F"
+    ],
+    "sat": 0.68,
+    "light": 0.42,
+    "ink": "#1E5A8A",
+    "strokeScale": 1.2
+  },
+  {
+    "id": "frost",
+    "label": "霜蓝",
+    "palette": [
+      "#C9D6DE",
+      "#9FB6C4",
+      "#E8EDF0",
+      "#AED6F1",
+      "#D6E4EC",
+      "#B8CBD6"
+    ],
+    "sat": 0.26,
+    "light": 0.78,
+    "ink": "#6B8FA3",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "sunset",
+    "label": "日落",
+    "palette": [
+      "#FF6B6B",
+      "#FF9F43",
+      "#FFB800",
+      "#FF4B8B",
+      "#C85BB0",
+      "#E8547C"
+    ],
+    "sat": 0.78,
+    "light": 0.62,
+    "ink": "#FF6B6B",
+    "strokeScale": 1.2
+  },
+  {
+    "id": "forest",
+    "label": "森林",
+    "palette": [
+      "#4A5A45",
+      "#7D8471",
+      "#A3B18A",
+      "#DAD7CD",
+      "#6B7F5C",
+      "#8FA06B"
+    ],
+    "sat": 0.32,
+    "light": 0.55,
+    "ink": "#4A5A45",
+    "strokeScale": 1.1
+  },
+  {
+    "id": "dark",
+    "label": "暗夜",
+    "palette": [
+      "#00F0FF",
+      "#FF2E88",
+      "#39FF14",
+      "#9B5CFF",
+      "#FFB800"
+    ],
+    "sat": 0.72,
+    "light": 0.6,
+    "ink": "#38D9A9",
+    "strokeScale": 1.25
+  },
+  {
+    "id": "line",
+    "label": "线稿",
+    "palette": [
+      "#17151d"
+    ],
+    "sat": 0,
+    "light": 0.28,
+    "ink": "#17151d",
+    "strokeScale": 1.4
+  }
+]

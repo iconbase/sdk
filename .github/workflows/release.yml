@@ -1,0 +1,139 @@
+name: release
+
+# sdk 发版 —— 打一个标签,三样东西一起发:
+#   1. 二进制(下载即用,不用自己编 rust)
+#   2. crates.io 上的 crate( cargo install iconbase )
+#   3. npm 上的包( npx iconbase )
+#
+# 为什么二进制也发:编一次要装 rust toolchain,脚本里的机器不一定有。
+#
+# 标签要对上版本: v0.1.0 → crate 0.1.0、npm 0.1.0。
+# crates.io 与 npm 的令牌在仓的 secrets 里配;没配就跳过那一步,
+# 其余照发 —— 一次发版不必三样都齐。
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          crate=$(grep -m1 '^version' crates/iconbase/Cargo.toml | cut -d'"' -f2)
+          npm=$(node -p "require('./packages/iconbase/package.json').version")
+          echo "version=$crate" >> "$GITHUB_OUTPUT"
+          echo "版本:crate=$crate npm=$npm"
+          [ "$crate" = "$npm" ] || { echo "crate 与 npm 的版本不一样"; exit 1; }
+          if [ "${{ github.ref_name }}" != "" ] && [ "${{ github.ref_name }}" != "v$crate" ]; then
+            echo "标签 ${{ github.ref_name }} 与版本 $crate 对不上"; exit 1
+          fi
+
+  binaries:
+    needs: check
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            cross: true
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: .exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # linux arm 是交叉编的 —— ring 要 C 编译器
+      - name: 装交叉编译的工具
+        if: matrix.cross
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+          echo "AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: 编译
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: 打包
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/${{ matrix.target }}/release/iconbase${{ matrix.ext }} "dist/iconbase-${{ matrix.target }}${{ matrix.ext }}"
+          tar czf "dist/iconbase-${{ matrix.target }}.tar.gz" -C dist "iconbase-${{ matrix.target }}${{ matrix.ext }}"
+          (cd dist && sha256sum "iconbase-${{ matrix.target }}.tar.gz" > "iconbase-${{ matrix.target }}.tar.gz.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: dist/
+
+  crate:
+    needs: check
+    if: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish -p iconbase --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  npm:
+    needs: check
+    if: ${{ secrets.NPM_TOKEN != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - run: npm install
+      - run: npm publish --workspace iconbase
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  release:
+    needs: [check, binaries]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: 合成校验和
+        run: |
+          cd dist
+          cat */*.sha256 > SHA256SUMS
+          mv */*.tar.gz .
+          cat SHA256SUMS
+      - name: 发 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check.outputs.version }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --title "$TAG" --notes "iconbase $TAG"
+          gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
+          echo "发完了:https://github.com/iconbase/sdk/releases/tag/$TAG"

@@ -1,0 +1,9 @@
+[workspace]
+members = ["crates/iconbase"]
+resolver = "2"
+
+# 二进制小一点 —— 装 rust toolchain 的人无所谓,但下载的人在意
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true

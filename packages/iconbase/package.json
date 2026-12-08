@@ -1,0 +1,51 @@
+{
+  "name": "iconbase",
+  "version": "0.1.0",
+  "description": "iconbase 的命令行与库 —— 架构图图标库。数据从数据仓的 release 取,合成在本地算,不依赖站点。",
+  "type": "module",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iconbase/sdk.git",
+    "directory": "packages/iconbase"
+  },
+  "homepage": "https://github.com/iconbase/sdk#readme",
+  "bugs": {
+    "url": "https://github.com/iconbase/sdk/issues"
+  },
+  "keywords": [
+    "iconbase",
+    "icons",
+    "architecture-diagram",
+    "svg",
+    "cli"
+  ],
+  "bin": {
+    "iconbase": "dist/cli.mjs"
+  },
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.mjs"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test test/engine.test.mjs test/cli.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.6.0"
+  }
+}

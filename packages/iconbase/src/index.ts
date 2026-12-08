@@ -1,0 +1,135 @@
+// iconbase —— 架构图图标库的库 API。
+//
+// 数据从数据仓的 release 取(固定链接),合成在**本地**算 ——
+// 所以这个包不依赖站点活着,也不需要任何凭据。
+//
+//   import { search, get, compose } from 'iconbase';
+//
+//   const hits = await search('虚拟机');
+//   const svg  = await compose('badge', { icon: 'infra:server', rl: 'x2' });
+export { Release, RELEASE_BASE, untar } from './release.js';
+export type { IconMeta, SearchHit } from './release.js';
+
+import { Release, RELEASE_BASE } from './release.js';
+import { renderDraw, parseIconSvg } from './engine/index.js';
+import { termIcons, matchQuery } from './engine/match.mjs';
+import { hydrate } from './engine/id.mjs';
+
+export interface IconbaseOptions {
+  /** release 基址;默认 latest release 的固定链接 */
+  release?: string;
+}
+
+export interface ComposeParams {
+  icon?: string;
+  icons?: string;
+  text?: string;
+  in?: string;
+  rl?: string;
+  ll?: string;
+  ru?: string;
+  lu?: string;
+  c?: string;
+  layout?: string;
+  d?: number | string;
+  ink?: string;
+  scale?: number | string;
+  px?: number | string;
+  theme?: string;
+}
+
+export class Iconbase {
+  release: Release;
+
+  constructor(opts: IconbaseOptions = {}) {
+    this.release = new Release(opts.release || RELEASE_BASE);
+  }
+
+  /** 搜图标 —— 索引 + 名字表 + 语义表,本地筛 */
+  async search(query: string, limit = 20): Promise<any[]> {
+    const q = String(query || '').trim();
+    if (!q) return [];
+    const [index, names, concepts, search] = await Promise.all([
+      this.release.index(),
+      this.release.names(),
+      this.release.concepts(),
+      this.release.searchIndex(),
+    ]);
+    const ctx = {
+      zh: new Map(Object.entries(names as Record<string, string>)),
+      vocab: new Map(Object.entries(concepts.alias || {})),
+      concept: new Map(Object.entries(concepts.concept || {})),
+      conceptIds: new Map(Object.entries(concepts.conceptIds || {})),
+      conceptZh: new Map(Object.entries(concepts.conceptZh || {})),
+      kw: new Map(Object.entries(concepts.kw || {}).map(([id, v]: any) => [id, v.k || []])),
+      cats: index.cats || [],
+    };
+    const hits: any[] = [];
+    for (const raw of search.icons || []) {
+      const m: any = hydrate({ ...raw });
+      if (!matchQuery(m, q, ctx)) continue;
+      const zh = (names as any)[m.id] || '';
+      const concept = ctx.concept.get(m.id) || '';
+      const sibs = (ctx.conceptIds.get(concept) || []).filter((x: string) => x !== m.id);
+      hits.push({
+        id: m.id,
+        cat: m.id.split(':')[0].split('/')[0],
+        zh,
+        descEn: m.descEn,
+        concept,
+        siblings: sibs,
+      });
+    }
+    const term = termIcons(q, (search.icons || []).map((raw: any) => hydrate({ ...raw })), ctx, limit);
+    const rank = new Map(term.map((m: any, i: number) => [m.id, i]));
+    hits.sort(
+      (a: any, b: any) =>
+        (rank.get(a.id) ?? 999) - (rank.get(b.id) ?? 999) || a.id.localeCompare(b.id),
+    );
+    return hits.slice(0, limit);
+  }
+
+  /** 一枚图标的 SVG 原文 */
+  async get(id: string): Promise<string> {
+    return this.release.icon(id);
+  }
+
+  /** 取图标(给内嵌用):id → data URI */
+  async icons(ids: string | string[]): Promise<Record<string, string>> {
+    const list = Array.isArray(ids) ? ids : String(ids).split(',');
+    const out: Record<string, string> = {};
+    for (const id of list) {
+      const svg = await this.release.icon(id);
+      out[id] = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+    }
+    return out;
+  }
+
+  /** 合成一枚 —— 本地算 */
+  async compose(kind: string, params: ComposeParams = {}): Promise<string> {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+    }
+    const getIcon = async (id: string) => parseIconSvg(await this.release.icon(id));
+    return renderDraw(kind, p, getIcon);
+  }
+
+  /** 分类与每类多少枚 */
+  async index(): Promise<any> {
+    return this.release.index();
+  }
+}
+
+const DEFAULT = new Iconbase();
+
+/** 搜图标(用默认的 release) */
+export const search = (query: string, limit = 20) => DEFAULT.search(query, limit);
+/** 一枚图标的 SVG 原文 */
+export const get = (id: string) => DEFAULT.get(id);
+/** 取图标 → data URI */
+export const icons = (ids: string | string[]) => DEFAULT.icons(ids);
+/** 合成一枚 */
+export const compose = (kind: string, params?: ComposeParams) => DEFAULT.compose(kind, params);
+/** 分类索引 */
+export const index = () => DEFAULT.index();
