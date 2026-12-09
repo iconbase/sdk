@@ -107,10 +107,8 @@ pub fn fnv1a(s: &str) -> String {
 pub fn key_of_url(url: &str) -> Option<String> {
     let segs: Vec<&str> = url.split('/').collect();
     for i in 0..segs.len().saturating_sub(1) {
-        if segs[i] == "download" || segs[i] == "tag" {
-            if !segs[i + 1].is_empty() {
-                return Some(segs[i + 1].to_string());
-            }
+        if (segs[i] == "download" || segs[i] == "tag") && !segs[i + 1].is_empty() {
+            return Some(segs[i + 1].to_string());
         }
     }
     None
