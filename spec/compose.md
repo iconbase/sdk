@@ -1,25 +1,28 @@
-# 合成表达式 —— 规格
+# Composition expressions — the specification
 
-合成图标的**主导写法**。一句话:**一个表达式说清一枚图标怎么合成**,URL 就是它。
+The **primary** way to say how a composed icon comes out. One line of text: **an expression says
+how an icon is composed**, and the URL is that expression.
 
-老写法(`/draw/<kind>?<参数>`)留着,能用,但不再是主推 —— 见 §7。
+The older form (`/draw/<kind>?<params>`) still works — see §7.
 
-- 表达式:一个路径段,不许空格,不许 `?` `&` `;` `#`
-- 渲染:同一份表达式永远出同一张图
+- An expression is one segment of a path: no spaces, no `?` `&` `;` `#`
+- The same expression always produces the same image
 
-## 1. 记号
+> 中文版:[compose.zh.md](compose.zh.md)
 
-| 记号 | 意思 |
+## 1. The notation
+
+| Notation | Meaning |
 | --- | --- |
-| `cat:concept` | 图标 id(库里的) |
-| `( … )` | 分组 |
-| `[ … ]` | **放进里面** —— 右边优先按图标认,认不出就是文字 |
-| `{ … }` | **强制文字** |
-| `@id` | **强制图标** |
-| `^` `^^` `_` `__` | 角标:右上 / 左上 / 右下 / 左下 |
-| `--` `\|\|` | 布局:左右 / 上下 |
+| `cat:concept` | An icon id (one of the library's) |
+| `( … )` | Grouping |
+| `[ … ]` | **Put inside** — the right side is looked up as an icon first, and is text if there is no such icon |
+| `{ … }` | **Forced text** |
+| `@id` | **Forced icon** |
+| `^` `^^` `_` `__` | A badge: upper right / upper left / lower right / lower left |
+| `--` `\|\|` | Layout: side by side / stacked |
 
-## 2. 文法
+## 2. The grammar
 
 ```ebnf
 expr    ::= term ( rel term )*
@@ -33,128 +36,137 @@ leaf    ::= text | '@' id | id
 id      ::= category ':' concept
 ```
 
-**结合与优先级**(从紧到松):
+**Binding and precedence**, tightest first:
 
-1. 角标贴**紧挨着它的那个原子**(`a^b` 的角标在 `b` 上)
-2. `放进`(`a[b]`)
-3. 布局 `--` `||`(最松)
+1. A badge attaches to the **atom right before it** (`a^b` puts the badge on `b`)
+2. `inside` (`a[b]`)
+3. The layouts `--` and `||` (loosest)
 
-所以要给一整组加角标,得用括号:`(a[b])^1`。`a[b]^1` 是角标贴在 `b` 上。
+So a badge on a whole group needs brackets: `(a[b])^1`. In `a[b]^1` the badge is on `b`.
 
-**叶子怎么定性** —— 通则:
+**How a leaf is typed** — the general rule:
 
-| 叶子 | 意思 |
+| Leaf | Meaning |
 | --- | --- |
-| `{…}` | 强制文字 |
-| `@id` | 强制图标 |
-| 其他(裸词) | **优先按图标认** —— 库里认得出就是图标,认不出就是文字 |
+| `{…}` | Forced text |
+| `@id` | Forced icon |
+| Anything else (a bare word) | **Looked up as an icon first** — if the library has it, it is an icon; if not, it is text |
 
-所以 `a--infra:server` 是右接图标,`a--hello` 是右接文字「hello」,
-`a--{infra:server}` 是右接文字「infra:server」。
+So `a--infra:server` puts an icon on the right, `a--hello` puts the text "hello" there, and
+`a--{infra:server}` puts the text "infra:server" there.
 
-## 3. 语义
+## 3. The semantics
 
-每个表达式归约成 engine 的一组(kind + 参数)。**老 kind 一个都没变** —— 表达式是糖。
+Every expression reduces to one of the engine's kinds plus parameters. **No kind changed** — the
+expression is sugar.
 
-| 表达式 | kind | 参数 |
+| Expression | Kind | Parameters |
 | --- | --- | --- |
 | `id` | `icon` | `icon=id` |
-| `id^leaf` | `badge` | `icon=id`,`ru=leaf`(右上) |
-| `id^^leaf` | `badge` | `icon=id`,`lu=leaf`(左上) |
-| `id_leaf` | `badge` | `icon=id`,`rl=leaf`(右下) |
-| `id__leaf` | `badge` | `icon=id`,`ll=leaf`(左下) |
-| `frame{文字}` | `in` | `icon=frame`,`text=文字` |
-| `frame[图标]` | `in` | `icon=frame`,`in=图标` |
-| `a--b`(两枚都是图标) | `stack` | `icons=a,b`,`layout=h` |
-| `a\|\|b`(两枚都是图标) | `stack` | `icons=a,b`,`layout=v` |
-| `a--{文字}` | `icon-text` | `icon=a`,`text=文字` |
-| `{文字}--a` | `text-icon` | `icon=a`,`text=文字` |
-| `a\|\|{文字}` | `icon-text-v` | `icon=a`,`text=文字` |
+| `id^leaf` | `badge` | `icon=id`, `ru=leaf` (upper right) |
+| `id^^leaf` | `badge` | `icon=id`, `lu=leaf` (upper left) |
+| `id_leaf` | `badge` | `icon=id`, `rl=leaf` (lower right) |
+| `id__leaf` | `badge` | `icon=id`, `ll=leaf` (lower left) |
+| `frame{text}` | `in` | `icon=frame`, `text=text` |
+| `frame[icon]` | `in` | `icon=frame`, `in=icon` |
+| `a--b` (two icons) | `stack` | `icons=a,b`, `layout=h` |
+| `a\|\|b` (two icons) | `stack` | `icons=a,b`, `layout=v` |
+| `a--{text}` | `icon-text` | `icon=a`, `text=text` |
+| `{text}--a` | `text-icon` | `icon=a`, `text=text` |
+| `a\|\|{text}` | `icon-text-v` | `icon=a`, `text=text` |
 
-**中间那格**(框架 vs 别处):
+**The middle slot** (frame or not):
 
-- 外层是**框型/底座**图标(`frame:` `base:` —— 它自己声明了内容区 `data-inner`)
-  → 内容进它的内容区(`in` 模式)
-- 外层是别的图标 → 内容压在正中(`c` 角标,带气泡)
+- The outer icon is a **frame or base** (it declares a content area, `data-inner`)
+  → the content goes into that area (the `in` kind)
+- The outer icon is anything else → the content is pressed into the middle (the `c` badge, with
+  a bubble behind it)
 
-一句话:**框型图标进框,别的图标压正中。**
+In one sentence: **frames take content inside, everything else takes it in the middle.**
 
-**叠加几枚**:`--` / `||` 最多 5 枚(engine 的 stack 从「定死两枚」放宽到 2–5 枚)。
+**How many icons stack**: `--` and `||` take up to five (the engine's stack went from a fixed
+two to two to five).
 
-**角标内容**:文字,或 `@id`(一枚图标)。角标只能挂在图标上,不能挂文字。
-**一角一枚** —— 同一个记号写两次是错(`a^1^2`)。
+**Badge content**: text, or `@id` (an icon). A badge can only sit on an icon, never on text.
+**One badge per corner** — the same notation twice is an error (`a^1^2`).
 
-**嵌套**:括号里的表达式先合成,再当作图标用(`(a[b])^1` = 那个合成结果加右上角标)。
+**Nesting**: a bracketed expression is composed first and then used as the icon
+(`(a[b])^1` puts a badge on the result of composing `a` and `b`).
 
-## 4. 校验
+## 4. Validation
 
-解析之前先过这四道:
+Four checks run before parsing:
 
-| | 限制 | 为什么 |
+| | Limit | Why |
 | --- | --- | --- |
-| 字符集 | 只许 `a-z 0-9 : - _ ^ [ ] { } ( ) \| @ . + =` 与百分号编码 | 别的字符在 URL、代理、缓存里有别的含义(`?` `&` `;` `#` 会走私参数) |
-| 长度 | ≤ 300 字符 | 太长的表达式是 DoS 的入口 |
-| 深度 | ≤ 8 层 | 递归解析,深嵌套会压爆栈 |
-| 记号 | 同一位置最多一个角标;`id` 必须在库里 | 见 §5 |
+| Characters | Only `a-z 0-9 : - _ ^ [ ] { } ( ) \| @ . + =` and percent-encoding | Everything else means something else to a URL, a proxy or a cache (`?` `&` `;` `#` smuggle parameters) |
+| Length | ≤ 300 characters | A long expression is a denial-of-service vector |
+| Depth | ≤ 8 levels | The parser recurses; deep nesting blows the stack |
+| Notation | One badge per corner; the id must be in the library | See §5 |
 
-**解码只做一次** —— 解析器逐记号解码(URL 层不要先整段解)。这样 `%20`、`%3A` 原样进解析器,
-既能区分「文字里的冒号」,也堵住了双重解码。
+**Decoding happens once** — the parser decodes each token as it reads it (the URL layer must not
+decode the whole segment first). That way `%20` and `%3A` reach the parser as they are, a colon
+inside text stays a colon, and double decoding has nowhere to happen.
 
-## 5. 错在哪、怎么报
+## 5. What is an error, and what is said
 
-| 情形 | 报什么 |
+| Case | Message |
 | --- | --- |
-| 缺图标 | `表达式里至少要有一枚图标` |
-| 括号没合上 | `括号没合上:…` |
-| 同一角写两次 | `一角一枚:…` |
-| 框型图标进框失败 | engine 的话:「不是框型/底座图标」 |
-| id 不在库里(带冒号) | **当成文字**(通则:认不出就是文字)—— 一眼能看出来 |
-| 文字与图标混排不了 | `这两种排不了:…` |
+| No icon in the expression | `表达式里至少要有一枚图标` |
+| Unclosed bracket | `括号没合上:…` |
+| The same corner twice | `一角一枚:…` |
+| Not a frame icon | The engine's own: 「不是框型/底座图标」 |
+| An id that is not in the library (with a colon) | **It becomes text** (the general rule: no icon means text) — you can see it at once |
+| Two things that cannot be laid out together | `这两种排不了:…` |
 
-**打错 id 不会报错**,会变成一段文字 —— 这是「通则」的一部分(认不出就是文字)。
+**A mistyped id does not fail** — it turns into a piece of text. That is part of the general
+rule.
 
-## 6. 一致性用例
+## 6. The conformance cases
 
-`spec/compose-vectors.json` —— 表达式 → 期望的 kind 与参数。两处实现(TS 与 Rust)
-都必须过同一份用例:这是「同一份规则,两处实现」不走偏的唯一保证。
+`spec/compose-vectors.json` — expressions and the kind and parameters they must reduce to. Both
+implementations (TypeScript and Rust) run the same file: that is the only guarantee that one
+set of rules does not drift between them.
 
 ```json
 { "expr": "infra:server^2", "kind": "badge", "params": { "icon": "infra:server", "ru": "2" } }
 ```
 
-## 7. 与老写法的关系
+## 7. The relation to the old form
 
-| | 老写法 | 表达式 |
+| | Old form | Expression |
 | --- | --- | --- |
-| 形态 | `/draw/badge?icon=infra:server&rl=2` | `/draw/infra:server^2` |
-| 参数 | 查询串 | 路径的一段 |
-| kind | 显式写 | **从结构里读出来** |
-| 合成过的 id | `infra:server?rl=2` | `infra:server^2` |
+| Shape | `/draw/badge?icon=infra:server&rl=2` | `/draw/infra:server^2` |
+| Parameters | Query string | One segment of the path |
+| The kind | Written out | **Read off the structure** |
+| A composed id | `infra:server?rl=2` | `infra:server^2` |
 
-老写法留着(已经在用的地址不失效),但:
+The old form stays (addresses already in use do not break), but:
 
-- **新的地址、文档、给 agent 的提示词都用表达式**
-- `/draw/<kind>?<参数>` 与 `/draw/<表达式>` 共用一个路径 —— 表达式里至少有一枚图标,
-  所以一定带冒号;kind 是几个固定的词,两者不会撞
-- 样式参数(`theme=` `scale=` `ink=` `px=`)仍然走查询串 —— 表达式里没有 `?` `&`,走私不了
+- **New addresses, the documentation and the prompts for agents all use expressions**
+- `/draw/<kind>?<params>` and `/draw/<expression>` share one path — an expression holds at
+  least one icon, so it always contains a colon, while a kind is one of a few fixed words: they
+  never collide
+- Style parameters (`theme=` `scale=` `ink=` `px=`) still travel in the query string — the
+  expression has no `?` and no `&`, so nothing can be smuggled through it
 
-## 8. 例子
+## 8. Examples
 
 ```
-infra:server                    一枚图标
-infra:server^2                  右上角标「2」
-infra:server^@aws:ec2           右上角标是一枚图标
-infra:server_2                  右下角标「2」
-infra:server^^2                 左上角标「2」
-infra:server__2                 左下角标「2」
-(frame:whiteboard)[infra:api]   图标进框里
-frame:whiteboard{你好}          文字进框里
-infra:server{API}               非框型图标 → 文字压正中
-infra:server--aws:ec2           左右
-infra:server||aws:ec2           上下
-infra:server--{生产}            右接文字
-{生产}--infra:server            左接文字
-infra:server||{生产}            下接文字
-(infra:server[aws:ec2])^NEW     合成结果加右上角标
-infra:server--aws:ec2--infra:api   三枚横排
+infra:server                    one icon
+infra:server^2                  a badge on the upper right
+infra:server^@aws:ec2           the badge is an icon
+infra:server_2                  a badge on the lower right
+infra:server^^2                 a badge on the upper left
+infra:server__2                 a badge on the lower left
+(frame:whiteboard)[infra:api]   an icon inside a frame
+frame:whiteboard{Hello}         text inside a frame
+infra:server{API}               not a frame icon → text in the middle
+infra:server--aws:ec2           side by side
+infra:server||aws:ec2           stacked
+infra:server--{prod}            text on the right
+{prod}--infra:server            text on the left
+infra:server||{prod}            text below
+(infra:server[aws:ec2])^NEW     a badge on the composed result
+infra:server--aws:ec2--infra:api   three in a row
 ```

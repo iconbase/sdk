@@ -36,7 +36,7 @@ One expression says how a composed icon comes out:
 
 ```
 infra:server^2                a badge on the upper right
-frame:whiteboard{你好}         text inside a frame
+frame:whiteboard{Hello}         text inside a frame
 infra:server--aws:ec2         side by side
 ```
 

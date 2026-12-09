@@ -77,9 +77,9 @@ One expression says how a composed icon comes out:
 
 ```
 infra:server^2                a badge on the upper right
-frame:whiteboard{你好}         text inside a frame
+frame:whiteboard{Hello}         text inside a frame
 infra:server--aws:ec2         side by side
-infra:server||{生产}           text below
+infra:server||{prod}           text below
 ```
 
 The notation: `^` `^^` `_` `__` are the four corners, `--` and `||` are the two layouts, `[…]`
@@ -87,8 +87,8 @@ puts something inside, `{…}` is forced text and `@id` is a forced icon. Anythi
 up as an icon first — and is text if the library has no such icon.
 
 The grammar, the semantics and the conformance cases are in
-[`spec/compose.md`](spec/compose.md) — the TypeScript and Rust implementations run **the same
-cases**, so the two cannot drift apart.
+[`spec/compose.md`](spec/compose.md) ([中文版](spec/compose.zh.md)) — the TypeScript and Rust
+implementations run **the same cases**, so the two cannot drift apart.
 
 Search runs locally: the index, the name table and the semantic tables are downloaded once and
 then filtered on your machine. The same query returns the same hits everywhere — website,
