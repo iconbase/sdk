@@ -1,6 +1,6 @@
 [package]
 name = "iconbase"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 rust-version = "1.82"
 description = "Command line and library for iconbase — an icon library for architecture diagrams. Data comes from the data repository's release: no token, no rate limit, no dependency on the website."

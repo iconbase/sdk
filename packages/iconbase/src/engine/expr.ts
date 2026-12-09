@@ -172,7 +172,7 @@ class Parser {
     }
     const w = this.word();
     if (!w) this.error('这儿缺东西');
-    return { t: 'leaf', leaf: { kind: 'auto', text: decode(w) }, src: this.s.slice(start, this.i) };
+    return { t: 'leaf', leaf: { kind: 'auto', text: w }, src: this.s.slice(start, this.i) };
   }
 
   parseLeaf(): Leaf {
@@ -185,11 +185,11 @@ class Parser {
       this.i++;
       const w = this.word();
       if (!w) this.error('@ 后面缺图标 id');
-      return { kind: 'icon', text: decode(w) };
+      return { kind: 'icon', text: w };
     }
     const w = this.word();
     if (!w) this.error('角标后面缺内容');
-    return { kind: 'auto', text: decode(w) };
+    return { kind: 'auto', text: w };
   }
 
   /** 花括号里的原文(到配对的 } 为止) */
@@ -208,10 +208,11 @@ class Parser {
     if (this.peek() !== '}') this.error('缺 }');
     const raw = this.s.slice(start, this.i);
     this.i++;
-    return decode(raw);
+    return raw;
   }
 }
 
+/** 解一次 —— 路径里的 '^' 是 %5E,不解开就看不出那是角标 */
 function decode(s: string): string {
   try {
     return decodeURIComponent(s);
@@ -222,7 +223,8 @@ function decode(s: string): string {
 
 /** 字符串 → 树 */
 export function parseExpr(src: string): Expr {
-  const s = src.trim();
+  // 整体解一次(路径里的字符是编码过的)—— 之后切记号就是按明文切
+  const s = decode(src.trim());
   if (!s) throw new ExprError('表达式是空的');
   if (s.length > MAX_LEN) throw new ExprError(`表达式太长(${s.length} 字符,上限 ${MAX_LEN})`);
   const bad = s.match(FORBIDDEN);

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 — 2026-12-09
+
+### Fixed
+
+- **An encoded expression did not parse.** The path segment arrives percent-encoded (`^` is
+  `%5E`), so decoding has to happen before the expression is split into tokens, not per token.
+  The website's `/draw/<expression>` was affected; the command line was not.
+
 ## 0.3.0 — 2026-12-09
 
 ### Added
