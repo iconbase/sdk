@@ -142,8 +142,8 @@ jobs:
           TAG: v${{ needs.check.outputs.version }}
         run: |
           # 说明用 CHANGELOG.md 里那一段 —— 没有就写一行
-          notes=$(awk -v tag="$TAG" '
-            $0 ~ "^## "tag { on=1; next }
+          notes=$(awk -v tag="${TAG#v}" '
+            $0 ~ "^## v?"tag"[^0-9]" { on=1; next }
             on && /^## / { exit }
             on { print }
           ' CHANGELOG.md)

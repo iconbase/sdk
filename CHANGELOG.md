@@ -2,29 +2,38 @@
 
 ## 0.2.0 — 2026-12-09
 
-### 修的
+### Fixed
 
-- **缓存跟着 release 走。** 以前缓存是按资产名存的:两个 release 共用一个缓存,而且
-  永远不更新 —— 「latest」是动的,数据仓每次 push 都发一版,工具却停在第一次拿到的那版。
-  现在缓存按 release 的版本分目录(版本从 302 的 Location 里认),六小时认一次。
-- **词表里一样长的候选,两边挑的不一样。** Rust 用 HashMap,次序是乱的 —— 同一次跑出来的
-  结果都可能不同。改成保留 JSON 里的次序(JS 的 Map 就是这个次序)。
-- **Rust 的 `icons` 输出次序随机** —— 改 BTreeMap;JS 那边也按 id 排。
-- **untar 把长名字截断**(GNU 与 pax 两种格式)—— 静默改数据。
-- **untar 把 macOS 的伴生文件(`._*`)当图标收进来。**
-- **`get` 的输出多一个换行** —— 重定向到文件时跟 release 里的原件不是一字不差。
-- **命令行的参数解析跟 Rust 那份对不上** —— `--` 之后都是位置参数;多出来的参数报错;
-  不认识的命令退出码 2;没给命令时把用法打到标准输出、退出码 1。
+- **The cache now follows the release.** It used to be keyed by asset name: two releases shared
+  one cache, and it never updated — "latest" moves, the data repository publishes a new version
+  on every push, and the tool kept serving the first copy it ever downloaded. The cache is now
+  a directory per release version (read from the redirect), re-checked every six hours.
+- **Equal-length candidates in the word table were picked differently on each side.** Rust used
+  a hash map, so the order was arbitrary — two runs could differ, and the two implementations
+  disagreed. The order in the JSON is now preserved (that is the order the JavaScript map has).
+- **The Rust `icons` output was in random order** — now a sorted map; the JavaScript side sorts
+  as well.
+- **`untar` truncated long file names** (both the GNU and the pax format) — silent corruption.
+- **`untar` picked up the companion files macOS leaves behind** (`._*`) as if they were icons.
+- **`get` printed one newline too many** — redirecting it to a file did not reproduce the asset
+  from the release byte for byte.
+- **The command line parsed arguments differently from the Rust one** — everything after `--` is
+  a positional argument now; extra arguments are an error; an unknown command exits with 2; with
+  no command at all the usage goes to stdout and the exit code is 1.
 
-### 加的
+### Added
 
-- **测试**:本地 HTTP 服务器 + 造出来的 release(命令行整条路都跑通)、性质测试
-  (随机输入撞规则)、JS/Rust 对拍(同一批请求,输出要逐字节相同)。CI 里每次都跑。
-- **README 改成英文**,中文版另存 `README.zh.md`(仓里的、crate 的、npm 包的都是)。
-- 描述、关键词、许可文件补齐(crates.io 与 npm 上现在能看到说明与 LICENSE)。
+- **Tests**: a local HTTP server and a release built to look like the real one (the whole
+  command line path runs), property tests (random input against the rules), and a parity harness
+  (the same requests through both command lines, output byte for byte equal). All of it runs in
+  CI.
+- **The README is English now**, the Chinese version is `README.zh.md` — for the repository, for
+  the crate and for the npm package.
+- Descriptions, keywords and license files, so crates.io and npm show what this is.
 
 ## 0.1.0 — 2026-12-08
 
-- 第一版:Rust(crates.io)与 JS(npm)两份命令行与库,两边都叫 `iconbase`。
-- 数据从数据仓的 release 取(固定链接,一次 API 都不用调)。
-- GitHub release 上的二进制:linux(x86_64 / arm64)· macos(x86_64 / arm64)· windows(x86_64)。
+- First release: Rust (crates.io) and JavaScript (npm) command lines and libraries, both called
+  `iconbase`.
+- The data comes from the data repository's release (a fixed link, not a single API call).
+- Binaries on the GitHub release: Linux (x86_64 / arm64), macOS (x86_64 / arm64), Windows (x86_64).
