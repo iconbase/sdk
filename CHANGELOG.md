@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0 — 2026-12-09
+
+### Added
+
+- **A style belongs to one icon.** `aws:ecs#(macaron)` is that icon in the macaron palette.
+  Different parts may use different styles; the ones without a style use the global one.
+- **A badge can hold an icon without the `@`** — `a^noto:1st-place-medal` is a badge showing
+  that icon (the general rule decides it), and `{noto:1st-place-medal}` is the text instead.
+- **A group can carry a badge** — `(a[b])^1` is the composed `a[b]` with a badge.
+
+### Fixed
+
+- **The icon always comes first.** A word is looked up as an icon *before* it is read as
+  base-plus-badge — so `aws:ecs_1` is the icon `aws:ecs_1` when the library has one, and only
+  becomes `aws:ecs` with a badge when it does not. Write `aws:ecs_{1}` to be explicit.
+- **A group was not recognised as an expression**, so a badge on a group (`(aws:ecs)^2`) could
+  not be composed.
+
 ## 0.3.1 — 2026-12-09
 
 ### Fixed

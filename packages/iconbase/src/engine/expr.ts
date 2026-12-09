@@ -14,15 +14,24 @@ export type LeafKind = 'auto' | 'text' | 'icon';
 export interface Leaf {
   kind: LeafKind;
   text: string;
+  /** 风格后缀里的风格名(`cat:concept#(macaron)`)—— 那一枚用那个风格 */
+  style?: string;
+}
+
+/** 一枚角标:记号 + 内容(内容可以是图标,也可以是强制文字) */
+export interface Corner {
+  marker: string;
+  content: string;
+  forced: boolean;
 }
 
 export type Expr =
-  | { t: 'leaf'; leaf: Leaf; src: string }
+  | { t: 'atom'; text: string; src: string }
   | { t: 'text'; text: string; src: string }
   | { t: 'group'; e: Expr; src: string }
+  | { t: 'cornered'; base: Expr; baseSrc: string; corners: Corner[]; src: string }
   | { t: 'inside'; outer: Expr; inner: Expr; src: string }
-  | { t: 'layout'; dir: 'h' | 'v'; items: Expr[]; src: string }
-  | { t: 'corners'; base: Expr; corners: { pos: string; leaf: Leaf }[]; src: string };
+  | { t: 'layout'; dir: 'h' | 'v'; items: Expr[]; src: string };
 
 export class ExprError extends Error {}
 
@@ -38,16 +47,29 @@ export const CORNER_POS: Record<string, string> = {
 
 /**
  * 不许出现的字符 —— 它们在 URL、代理、缓存里各有各的意思:
- *   ? &  查询串(能走私参数)   #  片段   ;  路径参数   / \  路径
+ *   ? &  查询串(能走私参数)   ;  路径参数   / \  路径
  *   空白  URL 里要编码,表达式里不许有
- * 别的都许 —— 文字可以是中文 ✓
+ * 别的都许 —— 文字可以是中文 ✓,风格后缀里的 # 也许
+ * (网址里那个 # 要写成 %23 —— 网址那层的事)
  */
-const FORBIDDEN = /[?&#;\/\s]/;
+const FORBIDDEN = /[?&;\\/\s]/;
 
-/** 表达式里有没有记号 —— 用来判断「这是不是一个表达式」 */
-export const hasOperator = (s: string): boolean => /[\^_\[\]{}|]|--/.test(s);
+/** 表达式里有没有合成记号 —— 用来判断「这是不是一个表达式」 */
+export const hasOperator = (s: string): boolean => /[\^_\[\]{}|]|--|#\(/.test(s);
 
-const ID_RE = /^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9.-]*$/;
+/** 像不像一段表达式 —— 带括号的分组也算(嵌套时那层是括号) */
+export const looksLikeExpr = (s: string): boolean => hasOperator(s) || /[()]/.test(s);
+
+/** id 上的风格后缀:`cat:concept#(macaron)` → 裸 id 与风格名 */
+export const splitStyle = (ref: string): [string, string | null] => {
+  const i = ref.indexOf('#(');
+  if (i < 0) return [ref, null];
+  const j = ref.indexOf(')', i);
+  if (j < 0) return [ref, null];
+  return [ref.slice(0, i), ref.slice(i + 2, j)];
+};
+
+const ID_RE = /^[a-z0-9][a-z0-9-]*:[a-z0-9][a-z0-9._-]*$/;
 
 export const looksLikeId = (s: string): boolean => ID_RE.test(s);
 
@@ -71,14 +93,20 @@ class Parser {
     return this.s[this.i] ?? '';
   }
 
-  /** 读一个「裸词」:到下一个记号为止(「--」也是记号,单个 - 不是 —— id 里常有) */
+  /**
+   * 读一个「词」:到下一个**结构**记号为止。
+   *
+   * `^` `_` 不在这里停 —— 它们可能是角标,也可能是 id 的一部分。
+   * 「整词先当图标,认不出才拆角标」这条规则在编译那一步做(那边知道库里有什么)。
+   */
   word(): string {
     const start = this.i;
     for (;;) {
       if (this.eof()) break;
       const c = this.peek();
-      if (/[\^_\[\]{}()|]/.test(c)) break;
+      if (/[\[\]{}()|]/.test(c)) break;
       if (c === '-' && this.s.slice(this.i, this.i + 2) === '--') break;
+      if (c === '#') break;
       this.i++;
     }
     return this.s.slice(start, this.i);
@@ -132,64 +160,83 @@ class Parser {
     return items[0];
   }
 
-  /** 项 = 原子 + 角标* */
   parseTerm(depth: number): Expr {
     const start = this.i;
-    const atom = this.parseAtom(depth);
-    const corners: { pos: string; leaf: Leaf }[] = [];
-    const seen = new Set<string>();
-    for (;;) {
-      const c = this.peek();
-      let mark = '';
-      if (c === '^') mark = this.s.slice(this.i, this.i + 2) === '^^' ? '^^' : '^';
-      else if (c === '_') mark = this.s.slice(this.i, this.i + 2) === '__' ? '__' : '_';
-      else break;
-      this.i += mark.length;
-      const pos = CORNER_POS[mark];
-      if (seen.has(pos)) this.error(`一角一枚:${mark} 写了两遍`);
-      seen.add(pos);
-      const leaf = this.parseLeaf();
-      corners.push({ pos, leaf });
-    }
-    if (!corners.length) return atom;
-    return { t: 'corners', base: atom, corners, src: this.s.slice(start, this.i) };
-  }
-
-  parseAtom(depth: number): Expr {
-    const start = this.i;
     const c = this.peek();
+    let atom: Expr;
     if (c === '(') {
       this.i++;
       const e = this.parseExpr(depth + 1, ')');
       if (this.peek() !== ')') this.error('缺 )');
       this.i++;
-      return { t: 'group', e, src: this.s.slice(start, this.i) };
-    }
-    if (c === '{') {
+      atom = { t: 'group', e, src: this.s.slice(start, this.i) };
+    } else if (c === '{') {
       this.i++;
       const text = this.readBraceBody();
-      return { t: 'text', text, src: this.s.slice(start, this.i) };
+      atom = { t: 'text', text, src: this.s.slice(start, this.i) };
+    } else {
+      const w = this.word();
+      if (!w) this.error('这儿缺东西');
+      // id 后面可以跟一段风格:`cat:concept#(macaron)`
+      const style = this.styleSuffix();
+      atom = { t: 'atom', text: style ? `${w}#(${style})` : w, src: this.s.slice(start, this.i) };
     }
-    const w = this.word();
-    if (!w) this.error('这儿缺东西');
-    return { t: 'leaf', leaf: { kind: 'auto', text: w }, src: this.s.slice(start, this.i) };
+    // 后面可以挂角标:`(a)^1`、`(a)^{1}`
+    const corners: Corner[] = [];
+    for (;;) {
+      const mark = this.cornerMarker();
+      if (!mark) break;
+      this.i += mark.length;
+      corners.push(this.cornerContent(mark));
+    }
+    if (!corners.length) return atom;
+    return {
+      t: 'cornered',
+      base: atom,
+      baseSrc: atom.src,
+      corners,
+      src: this.s.slice(start, this.i),
+    };
   }
 
-  parseLeaf(): Leaf {
-    const c = this.peek();
-    if (c === '{') {
-      this.i++;
-      return { kind: 'text', text: this.readBraceBody() };
+  /** 风格后缀:`#(macaron)` → 风格名(没有就是 null) */
+  styleSuffix(): string | null {
+    if (this.peek() !== '#') return null;
+    const save = this.i;
+    this.i++;
+    if (this.peek() !== '(') {
+      this.i = save;
+      return null;
     }
-    if (c === '@') {
+    this.i++;
+    const start = this.i;
+    while (!this.eof() && this.peek() !== ')') this.i++;
+    if (this.peek() !== ')') {
+      this.i = save;
+      return null;
+    }
+    const name = this.s.slice(start, this.i);
+    this.i++;
+    return name || null;
+  }
+
+  /** 角标记号:`^` `^^` `_` `__` */
+  cornerMarker(): string | null {
+    const c = this.peek();
+    if (c !== '^' && c !== '_') return null;
+    if (this.s.slice(this.i, this.i + 2) === c + c) return c + c;
+    return c;
+  }
+
+  /** 角标的内容:词,或者 `{…}` 的强制文字 */
+  cornerContent(marker: string): Corner {
+    if (this.peek() === '{') {
       this.i++;
-      const w = this.word();
-      if (!w) this.error('@ 后面缺图标 id');
-      return { kind: 'icon', text: w };
+      return { marker, content: this.readBraceBody(), forced: true };
     }
     const w = this.word();
     if (!w) this.error('角标后面缺内容');
-    return { kind: 'auto', text: w };
+    return { marker, content: w, forced: false };
   }
 
   /** 花括号里的原文(到配对的 } 为止) */
@@ -223,12 +270,13 @@ function decode(s: string): string {
 
 /** 字符串 → 树 */
 export function parseExpr(src: string): Expr {
-  // 整体解一次(路径里的字符是编码过的)—— 之后切记号就是按明文切
-  const s = decode(src.trim());
-  if (!s) throw new ExprError('表达式是空的');
-  if (s.length > MAX_LEN) throw new ExprError(`表达式太长(${s.length} 字符,上限 ${MAX_LEN})`);
-  const bad = s.match(FORBIDDEN);
+  const raw = src.trim();
+  if (!raw) throw new ExprError('表达式是空的');
+  if (raw.length > MAX_LEN) throw new ExprError(`表达式太长(${raw.length} 字符,上限 ${MAX_LEN})`);
+  // 危险的字符在**原始形式**上查 —— 风格后缀里的 # 是编码过的 %23,查完再解
+  const bad = raw.match(FORBIDDEN);
   if (bad) throw new ExprError(`表达式里有不认的字符「${bad[0]}」`);
+  const s = decode(raw);
   const p = new Parser(s);
   const e = p.parseExpr(0, '');
   if (!p.eof()) p.error('后面还有东西');
@@ -251,14 +299,28 @@ export type IsIcon = (id: string) => boolean | Promise<boolean>;
  */
 type Item = { kind: 'icon'; ref: string } | { kind: 'text'; text: string };
 
-async function itemOf(node: Expr, isIcon: IsIcon): Promise<Item> {
-  if (node.t === 'text') return { kind: 'text', text: node.text };
-  if (node.t === 'leaf') {
-    const leaf = await resolveLeaf(node.leaf, isIcon);
-    return leaf.kind === 'icon' ? { kind: 'icon', ref: leaf.text } : { kind: 'text', text: leaf.text };
+/** 角标拆解的结果:底座 + 角标 */
+export interface Split {
+  base: string;
+  marker: string;
+  content: string;
+}
+
+/**
+ * 从右往左找角标记号 —— 返回 null 表示没有角标。
+ *
+ * `^^` 是左上、`__` 是左下 —— 双写的那一个算(看前一个字符是不是同一个)。
+ */
+export function splitCorner(text: string): Split | null {
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i];
+    if (c !== '^' && c !== '_') continue;
+    if (i > 0 && text[i - 1] === c) {
+      return { base: text.slice(0, i - 1), marker: c + c, content: text.slice(i + 1) };
+    }
+    return { base: text.slice(0, i), marker: c, content: text.slice(i + 1) };
   }
-  // 组 / 复合的:以原文当引用
-  return { kind: 'icon', ref: node.src };
+  return null;
 }
 
 /**
@@ -272,28 +334,32 @@ export async function compileExpr(node: Expr, isIcon: IsIcon): Promise<Compiled>
       return compileExpr(node.e, isIcon);
     case 'text':
       throw new ExprError('表达式里至少要有一枚图标');
-    case 'leaf': {
-      const leaf = await resolveLeaf(node.leaf, isIcon);
-      if (leaf.kind !== 'icon') throw new ExprError('表达式里至少要有一枚图标');
-      return { kind: 'icon', params: { icon: leaf.text } };
+    case 'atom': {
+      const term = await atomOf(node.text, isIcon, new Set());
+      if (term.kind === 'icon') return { kind: 'icon', params: { icon: term.ref } };
+      if (term.kind === 'text') throw new ExprError('表达式里至少要有一枚图标');
+      return { kind: 'badge', params: term.params };
     }
-    case 'corners': {
-      const params: Record<string, string> = {};
-      for (const c of node.corners) {
-        const leaf = await resolveLeaf(c.leaf, isIcon);
-        params[c.pos] = leaf.kind === 'icon' ? `@${leaf.text}` : leaf.text;
-      }
-      const base = await itemOf(node.base, isIcon);
+    case 'cornered': {
+      const base = node.base.t === 'group'
+        ? { kind: 'icon' as const, ref: node.baseSrc }
+        : await itemOf(node.base, isIcon);
       if (base.kind !== 'icon') throw new ExprError('角标只能挂在图标上');
-      return { kind: 'badge', params: { icon: base.ref, ...params } };
+      const params: Record<string, string> = { icon: base.ref };
+      for (const c of node.corners) {
+        const pos = CORNER_POS[c.marker];
+        if (params[pos] !== undefined) throw new ExprError(`一角一枚:${c.marker} 写了两遍`);
+        params[pos] = c.forced ? c.content : await cornerValue(c.content, isIcon);
+      }
+      return { kind: 'badge', params };
     }
     case 'inside': {
       const outer = await itemOf(node.outer, isIcon);
       if (outer.kind !== 'icon') throw new ExprError('放进里面的外层得是图标');
       const inner = await itemOf(node.inner, isIcon);
       // fb=c:不是框型图标时,内容压正中(框型图标进框,别的压正中)
-      if (inner.kind === 'icon') return { kind: 'in', params: { icon: outer.ref, in: inner.ref, 'fb': 'c' } };
-      return { kind: 'in', params: { icon: outer.ref, text: inner.text, 'fb': 'c' } };
+      if (inner.kind === 'icon') return { kind: 'in', params: { icon: outer.ref, in: inner.ref, fb: 'c' } };
+      return { kind: 'in', params: { icon: outer.ref, text: inner.text, fb: 'c' } };
     }
     case 'layout': {
       const items: Item[] = [];
@@ -320,9 +386,61 @@ export async function compileExpr(node: Expr, isIcon: IsIcon): Promise<Compiled>
   }
 }
 
-async function resolveLeaf(leaf: Leaf, isIcon: IsIcon): Promise<Leaf> {
-  if (leaf.kind !== 'auto') return leaf;
-  // 优先按图标认,认不出就是文字
-  if (looksLikeId(leaf.text) && (await isIcon(leaf.text))) return { kind: 'icon', text: leaf.text };
-  return { kind: 'text', text: leaf.text };
+/**
+ * 一个词归约成什么。
+ *
+ * 顺序很重要:**整词先当图标**(库里认得出就是图标 —— id 里带下划线也不怕),
+ * 认不出才拆角标;角标的内容再按同样的规则定(强制文字除外)。
+ */
+type Term =
+  | { kind: 'icon'; ref: string }
+  | { kind: 'text'; text: string }
+  | { kind: 'badge'; params: Record<string, string> };
+
+async function atomOf(text: string, isIcon: IsIcon, seen: Set<string>): Promise<Term> {
+  const [bare, style] = splitStyle(text);
+
+  // 1) 整词当图标
+  if (looksLikeId(bare) && (await isIcon(bare))) {
+    return { kind: 'icon', ref: style ? `${bare}#(${style})` : bare };
+  }
+
+  // 2) 拆角标
+  const split = splitCorner(bare);
+  if (split) {
+    const pos = CORNER_POS[split.marker];
+    if (seen.has(pos)) throw new ExprError(`一角一枚:${split.marker} 写了两遍`);
+    if (!split.content) throw new ExprError('角标后面缺内容');
+    const next = new Set(seen);
+    next.add(pos);
+    const base = await atomOf(split.base, isIcon, next);
+    if (base.kind === 'text') throw new ExprError('角标只能挂在图标上');
+    const params: Record<string, string> =
+      base.kind === 'badge' ? { ...base.params } : { icon: base.ref };
+    if (params[pos] !== undefined) throw new ExprError(`一角一枚:${split.marker} 写了两遍`);
+    params[pos] = await cornerValue(split.content, isIcon);
+    return { kind: 'badge', params };
+  }
+
+  // 3) 都不是 —— 文字
+  return { kind: 'text', text: bare };
+}
+
+/** 角标的内容:认得出图标就是图标,认不出就是文字 */
+async function cornerValue(content: string, isIcon: IsIcon): Promise<string> {
+  if (looksLikeId(content) && (await isIcon(content))) return `@${content}`;
+  return content;
+}
+
+async function itemOf(node: Expr, isIcon: IsIcon): Promise<Item> {
+  if (node.t === 'text') return { kind: 'text', text: node.text };
+  if (node.t === 'atom') {
+    const term = await atomOf(node.text, isIcon, new Set());
+    if (term.kind === 'icon') return { kind: 'icon', ref: term.ref };
+    if (term.kind === 'text') return { kind: 'text', text: term.text };
+    // 角标:以原文当引用 —— 引擎那边会再解析一遍 ✓
+    return { kind: 'icon', ref: node.src };
+  }
+  // 组 / 复合的:以原文当引用
+  return { kind: 'icon', ref: node.src };
 }

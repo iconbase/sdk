@@ -92,6 +92,36 @@ test('老写法照样能用', async () => {
   });
 });
 
+test('分组也能挂角标', async () => {
+  await withRelease(async (ib) => {
+    const svg = await ib.draw('(infra:server[aws:ec2])^NEW');
+    assert.match(svg, /ib-badge/);
+    assert.match(svg, />NEW</);
+  });
+});
+
+test('角标里可以放一枚图标', async () => {
+  await withRelease(async (ib) => {
+    const svg = await ib.draw('infra:server^aws:ec2');
+    assert.match(svg, /ib-badge/);
+  });
+});
+
+test('风格后缀:那一枚换那个风格', async () => {
+  await withRelease(async (ib) => {
+    const plain = await ib.draw('infra:server');
+    const macaron = await ib.draw('infra:server#(macaron)');
+    assert.notEqual(plain, macaron, '换风格要看得出来');
+    assert.match(macaron, /^<svg/);
+  });
+});
+
+test('不认的风格要报错', async () => {
+  await withRelease(async (ib) => {
+    await assert.rejects(() => ib.draw('infra:server#(nosuchstyle)'), /不认的风格/);
+  });
+});
+
 test('表达式写错了就说哪儿', async () => {
   await withRelease(async (ib) => {
     await assert.rejects(() => ib.draw('infra:server^1^2'), /一角一枚/);

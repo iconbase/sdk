@@ -38,10 +38,11 @@ One expression says how a composed icon comes out:
 infra:server^2                a badge on the upper right
 frame:whiteboard{Hello}         text inside a frame
 infra:server--aws:ec2         side by side
+aws:ecs#(macaron)             that icon in the macaron palette
 ```
 
 `^` `^^` `_` `__` are the four corners, `--` and `||` the two layouts, `[…]` puts something
-inside, `{…}` is forced text and `@id` a forced icon. The grammar and the conformance cases are
+inside, `{…}` is forced text, `@id` a forced icon and `#(style)` the style of that one icon. The grammar and the conformance cases are
 in [`spec/compose.md`](https://github.com/iconbase/sdk/blob/main/spec/compose.md).
 
 Another release: `--release <url>` or `ICONBASE_RELEASE`. Downloaded assets are cached under

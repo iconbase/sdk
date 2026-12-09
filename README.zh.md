@@ -75,10 +75,12 @@ infra:server^2                右上角标「2」
 frame:whiteboard{你好}         文字进框里
 infra:server--aws:ec2         左右
 infra:server||{生产}           下接文字
+infra:server^noto:1st-place-medal   角上放一枚图标
+aws:ecs#(macaron)             那一枚用马卡龙配色
 ```
 
 记号:`^` `^^` `_` `__` 是四角,`--` `||` 是两种布局,`[…]` 是放进里面,`{…}` 是强制文字,
-`@id` 是强制图标;其他先按图标认 —— 库里没有就是文字。
+`@id` 是强制图标,`#(风格)` 是那一枚的风格;其他先按图标认 —— 库里没有就是文字。
 
 文法、语义与一致性用例在 [`spec/compose.zh.md`](spec/compose.zh.md) —— TS 与 Rust 两处实现跑的是
 **同一份用例**,所以不会走偏。

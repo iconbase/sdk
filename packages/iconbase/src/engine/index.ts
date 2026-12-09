@@ -15,11 +15,11 @@
 export class DrawError extends Error {}
 
 /** 一个图标源文件:剥掉 <svg> 外壳后的内容 + 几何信息 */
-import { restyleBody, styleFromParams } from './styles.ts';
+import { restyleBody, styleFromParams, styleOf, STYLE_BY_ID } from './styles.ts';
 
 // 合成表达式 —— 一段文本说清一枚图标怎么合成(规格在 iconbase/sdk 的 spec/compose.md)
-import { parseExpr, compileExpr, hasOperator, ExprError } from './expr.ts';
-export { parseExpr, compileExpr, hasOperator, ExprError } from './expr.ts';
+import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, ExprError } from './expr.ts';
+export { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, ExprError } from './expr.ts';
 export type { Expr, Leaf } from './expr.ts';
 
 // 色表也从这个包里出 —— 前端要按 id 拼地址,构建要读同一份 ✓
@@ -671,8 +671,10 @@ async function resolveIcon(id: string, getIcon: GetIcon): Promise<IconSrc> {
     if (raw.length > 200000) throw new DrawError('上传的图标太大了(URL 装不下)');
     return iconFromDataUri(raw);
   }
+  // 风格后缀先摘掉 —— 后面判断「这是不是表达式」时别把它算进去
+  const [bare] = splitStyle(raw);
   // 2) 合成过的 id:还能再合成、再加角标
-  if (raw.includes('?')) {
+  if (bare.includes('?')) {
     const spec = parseComposedId(raw);
     if (!spec) throw new DrawError(`看不懂的合成 id:${raw}(要 base?rl=x2 或 base?text=… 这种)`);
     // spec.params 里已经带上了 icon=base,直接再合成一遍
@@ -682,8 +684,8 @@ async function resolveIcon(id: string, getIcon: GetIcon): Promise<IconSrc> {
     return src;
   }
   // 3) 一段合成表达式(嵌套的时候):先合成,再当图标用
-  if (hasOperator(raw)) {
-    const svg = await renderExpr(raw, getIcon);
+  if (looksLikeExpr(bare)) {
+    const svg = await renderExpr(bare, getIcon);
     const src = parseIconSvg(svg);
     if (!src) throw new DrawError(`表达式产出的不是 SVG:${raw}`);
     return src;
@@ -1439,21 +1441,24 @@ export async function renderDraw(kind: string, p: URLSearchParams, getIcon: GetI
   // 风格给了墨色就用它 —— currentColor 那批(Simple Icons / bootstrap / IconPark)
   // 靠 currentColor 取色,不改的话它们在风格切换下纹丝不动 ✗
   if (style?.ink && !p.get('ink')) p.set('ink', style.ink);
-  const src: GetIcon = style
-    ? async (id: string) => {
-        const ic = await getIcon(id);
-        if (!ic) return ic;
-        const out = { ...ic, body: restyleBody(ic.body, style) };
-        // 线稿那批的 currentColor 挂在**根标签**上(bootstrap / IconPark / SI)——
-        // 正文的替换够不着它,根上的也要换成这一档的墨色
-        // (不然一半以上的图标在风格切换下纹丝不动 ✗)
-        if (style.ink) {
-          if (out.fill === 'currentColor') out.fill = style.ink;
-          if (out.stroke === 'currentColor') out.stroke = style.ink;
-        }
-        return out;
-      }
-    : getIcon;
+  // 取图标时带上风格:id 后面可以跟一段 `#(macaron)` —— 那一枚用那个风格,
+  // 没跟的用全局风格(palette=)。所以不同部分可以不同风格 ✓
+  const src: GetIcon = async (id: string) => {
+    const [bare, own] = splitStyle(id);
+    const st = own ? styleOf(own) : style;
+    if (own && !st) throw new DrawError(`不认的风格「${own}」—— 风格有:${Object.keys(STYLE_BY_ID).join(' / ')}`);
+    const ic = await getIcon(bare);
+    if (!ic || !st) return ic;
+    const out = { ...ic, body: restyleBody(ic.body, st) };
+    // 线稿那批的 currentColor 挂在**根标签**上(bootstrap / IconPark / SI)——
+    // 正文的替换够不着它,根上的也要换成这一档的墨色
+    // (不然一半以上的图标在风格切换下纹丝不动 ✗)
+    if (st.ink) {
+      if (out.fill === 'currentColor') out.fill = st.ink;
+      if (out.stroke === 'currentColor') out.stroke = st.ink;
+    }
+    return out;
+  };
   switch (kind) {
     case 'icon': return plain(p, src);
     case 'badge': return badge(p, src);

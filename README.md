@@ -80,11 +80,14 @@ infra:server^2                a badge on the upper right
 frame:whiteboard{Hello}         text inside a frame
 infra:server--aws:ec2         side by side
 infra:server||{prod}           text below
+infra:server^noto:1st-place-medal   a badge that is an icon
+aws:ecs#(macaron)             that icon in the macaron palette
 ```
 
 The notation: `^` `^^` `_` `__` are the four corners, `--` and `||` are the two layouts, `[…]`
-puts something inside, `{…}` is forced text and `@id` is a forced icon. Anything else is looked
-up as an icon first — and is text if the library has no such icon.
+puts something inside, `{…}` is forced text, `@id` is a forced icon and `#(style)` is the style
+of that one icon. Anything else is looked up as an icon first — and is text if the library has
+no such icon.
 
 The grammar, the semantics and the conformance cases are in
 [`spec/compose.md`](spec/compose.md) ([中文版](spec/compose.zh.md)) — the TypeScript and Rust

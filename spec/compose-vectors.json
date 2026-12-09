@@ -7,7 +7,10 @@
     "aws:ec2",
     "frame:whiteboard",
     "common:atom",
-    "infra:disk-array"
+    "infra:disk-array",
+    "aws:ecs",
+    "aws:ecs_1",
+    "noto:1st-place-medal"
   ],
   "cases": [
     {
@@ -171,6 +174,52 @@
       "params": {
         "icon": "infra:server",
         "text": "infra:nosuch"
+      }
+    },
+    {
+      "expr": "aws:ecs_1",
+      "kind": "icon",
+      "params": {
+        "icon": "aws:ecs_1"
+      }
+    },
+    {
+      "expr": "infra:server_2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "rl": "2"
+      }
+    },
+    {
+      "expr": "aws:ecs#(macaron)",
+      "kind": "icon",
+      "params": {
+        "icon": "aws:ecs#(macaron)"
+      }
+    },
+    {
+      "expr": "infra:server#(macaron)^2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server#(macaron)",
+        "ru": "2"
+      }
+    },
+    {
+      "expr": "(aws:ecs)^noto:1st-place-medal",
+      "kind": "badge",
+      "params": {
+        "icon": "(aws:ecs)",
+        "ru": "@noto:1st-place-medal"
+      }
+    },
+    {
+      "expr": "infra:server^noto:1st-place-medal",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "@noto:1st-place-medal"
       }
     }
   ],

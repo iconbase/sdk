@@ -5,7 +5,8 @@ how an icon is composed**, and the URL is that expression.
 
 The older form (`/draw/<kind>?<params>`) still works — see §7.
 
-- An expression is one segment of a path: no spaces, no `?` `&` `;` `#`
+- An expression is one segment of a path: no spaces, no `?` `&` `;` — and in a URL the `#` of a
+  style suffix is written `%23`
 - The same expression always produces the same image
 
 > 中文版:[compose.zh.md](compose.zh.md)
@@ -19,6 +20,7 @@ The older form (`/draw/<kind>?<params>`) still works — see §7.
 | `[ … ]` | **Put inside** — the right side is looked up as an icon first, and is text if there is no such icon |
 | `{ … }` | **Forced text** |
 | `@id` | **Forced icon** |
+| `#(style)` | **Style** — this icon in that palette (`aws:ecs#(macaron)`) |
 | `^` `^^` `_` `__` | A badge: upper right / upper left / lower right / lower left |
 | `--` `\|\|` | Layout: side by side / stacked |
 
@@ -35,6 +37,10 @@ corner  ::= ( '^^' | '__' | '^' | '_' ) leaf
 leaf    ::= text | '@' id | id
 id      ::= category ':' concept
 ```
+
+A word is read whole — `^` and `_` inside it are only read as badges when the word is **not**
+an icon in the library. The parser hands the word over as it is; the compiler, which knows the
+library, decides.
 
 **Binding and precedence**, tightest first:
 
@@ -54,6 +60,21 @@ So a badge on a whole group needs brackets: `(a[b])^1`. In `a[b]^1` the badge is
 
 So `a--infra:server` puts an icon on the right, `a--hello` puts the text "hello" there, and
 `a--{infra:server}` puts the text "infra:server" there.
+
+**The icon comes first, always.** A word is looked up as an icon *before* it is read as
+base-plus-badge — so `aws:ecs_1` is the icon `aws:ecs_1` if the library has one, and only
+becomes `aws:ecs` with a badge when it does not. Write `aws:ecs_{1}` to be explicit about the
+badge.
+
+**A badge can hold an icon**, and does not need the `@`: `a^noto:1st-place-medal` is a badge
+showing that icon (the rule above decides it). `{noto:1st-place-medal}` would be the text
+instead.
+
+**A group can carry a badge**: `(a[b])^1` is the composed `a[b]` with a badge.
+
+**A style belongs to one icon**: `aws:ecs#(macaron)` is that icon in the macaron palette.
+Different parts may use different styles; the ones without a style use the global one
+(`?palette=`).
 
 ## 3. The semantics
 
@@ -87,7 +108,9 @@ In one sentence: **frames take content inside, everything else takes it in the m
 **How many icons stack**: `--` and `||` take up to five (the engine's stack went from a fixed
 two to two to five).
 
-**Badge content**: text, or `@id` (an icon). A badge can only sit on an icon, never on text.
+**Badge content**: text or an icon — the general rule decides which, so `@id` is not needed
+(`a^noto:1st-place-medal` is a badge showing that icon). A badge can only sit on an icon, never
+on text.
 **One badge per corner** — the same notation twice is an error (`a^1^2`).
 
 **Nesting**: a bracketed expression is composed first and then used as the icon
@@ -99,7 +122,7 @@ Four checks run before parsing:
 
 | | Limit | Why |
 | --- | --- | --- |
-| Characters | Only `a-z 0-9 : - _ ^ [ ] { } ( ) \| @ . + =` and percent-encoding | Everything else means something else to a URL, a proxy or a cache (`?` `&` `;` `#` smuggle parameters) |
+| Characters | Only `a-z 0-9 : - _ ^ [ ] { } ( ) \| @ . + =` and percent-encoding; `#` only inside a style suffix | Everything else means something else to a URL, a proxy or a cache (`?` `&` `;` smuggle parameters) |
 | Length | ≤ 300 characters | A long expression is a denial-of-service vector |
 | Depth | ≤ 8 levels | The parser recurses; deep nesting blows the stack |
 | Notation | One badge per corner; the id must be in the library | See §5 |
@@ -169,4 +192,7 @@ infra:server--{prod}            text on the right
 infra:server||{prod}            text below
 (infra:server[aws:ec2])^NEW     a badge on the composed result
 infra:server--aws:ec2--infra:api   three in a row
+infra:server^noto:1st-place-medal  a badge that is an icon
+aws:ecs#(macaron)               that icon in the macaron palette
+infra:server#(macaron)^2        that icon in that palette, with a badge
 ```
