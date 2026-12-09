@@ -65,14 +65,41 @@ fn the_cache_follows_the_release() {
     std::env::set_var("XDG_CACHE_HOME", tmp_cache("follows"));
     std::env::set_var("ICONBASE_CACHE_TTL", "0");
 
-    let v1 = serve(common::fixture_release());
+    // 「latest」跳到当前那一版 —— 跟 github 的做法一样
+    let mut routes = common::Routes::new();
+    routes.insert(
+        "/latest/index.json".to_string(),
+        (
+            302,
+            Vec::new(),
+            vec![("location".into(), "/download/v1/index.json".into())],
+        ),
+    );
+    routes.insert(
+        "/download/v1/index.json".to_string(),
+        (200, b"{\"v\":1}".to_vec(), Vec::new()),
+    );
+    let v1 = serve(routes);
     let r = Release::new(Some(&format!("{}/latest", v1.base())));
-    let _ = r.asset("index.json").unwrap();
+    assert_eq!(r.asset("index.json").unwrap(), b"{\"v\":1}");
 
     // 库发了新版 —— 认版本重新认一次,拿到的就是新的那份
-    let v2 = serve(common::fixture_release());
+    let mut routes2 = common::Routes::new();
+    routes2.insert(
+        "/latest/index.json".to_string(),
+        (
+            302,
+            Vec::new(),
+            vec![("location".into(), "/download/v2/index.json".into())],
+        ),
+    );
+    routes2.insert(
+        "/download/v2/index.json".to_string(),
+        (200, b"{\"v\":2}".to_vec(), Vec::new()),
+    );
+    let v2 = serve(routes2);
     let r2 = Release::new(Some(&format!("{}/latest", v2.base())));
-    let _ = r2.asset("index.json").unwrap();
+    assert_eq!(r2.asset("index.json").unwrap(), b"{\"v\":2}");
 
     std::env::remove_var("ICONBASE_CACHE_TTL");
 }

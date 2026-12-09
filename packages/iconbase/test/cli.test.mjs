@@ -57,9 +57,9 @@ test('api 打印两个基址', async () => {
   assert.match(site, /^https:\/\//);
 });
 
-test('不认识的命令:退出码 1,用法在 stderr', async () => {
+test('不认识的命令:退出码 2,用法在 stderr', async () => {
   const r = await cli(['nope']);
-  assert.equal(r.code, 1);
+  assert.equal(r.code, 2);
   assert.match(r.stderr, /不认识的命令/);
 });
 

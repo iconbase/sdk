@@ -45,6 +45,10 @@ await writeFile(
 }
 export declare const RELEASE_BASE: string;
 export declare function untar(input: Buffer): Map<string, Buffer>;
+export declare function fnv1a(s: string): string;
+export declare function keyOfUrl(url: string): string | null;
+export declare function paxPathOf(body: string): string | null;
+export declare function splitId(id: string): { cat: string; concept: string };
 export interface IconbaseOptions { release?: string }
 export interface ComposeParams {
   icon?: string; icons?: string; text?: string; in?: string;

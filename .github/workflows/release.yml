@@ -141,7 +141,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.check.outputs.version }}
         run: |
+          # 说明用 CHANGELOG.md 里那一段 —— 没有就写一行
+          notes=$(awk -v tag="$TAG" '
+            $0 ~ "^## "tag { on=1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md)
+          [ -n "$notes" ] || notes="iconbase $TAG"
           gh release view "$TAG" >/dev/null 2>&1 || \
-            gh release create "$TAG" --title "$TAG" --notes "iconbase $TAG"
+            gh release create "$TAG" --title "$TAG" --notes "$notes"
           gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber
           echo "发完了:https://github.com/iconbase/sdk/releases/tag/$TAG"

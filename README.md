@@ -1,92 +1,104 @@
-# sdk
+# iconbase SDK
 
-iconbase 的 SDK —— 命令行与库。两边都叫 `iconbase`:
+Command line and libraries for [iconbase](https://github.com/iconbase/iconbase) — an icon library
+for architecture diagrams. Both implementations are called `iconbase`:
 
-| 仓内 | 发到 | 装 |
+| In this repo | Published as | Install |
 | --- | --- | --- |
 | `crates/iconbase` | crates.io | `cargo install iconbase` |
-| `packages/iconbase` | npm | `npm i -g iconbase` / `npx iconbase` |
+| `packages/iconbase` | npm | `npm i -g iconbase` — or `npx iconbase` |
 
-> **In English** — The SDK for the [iconbase](https://github.com/iconbase/iconbase) icon
-> library: a Rust CLI and library (published on crates.io) and a JavaScript CLI and library
-> (published on npm), both named `iconbase`. Both take their data from the data
-> repository's GitHub release — no account, no API key, and no dependency on the website
-> being up. Search runs locally, so the same query returns the same hits everywhere.
+The library holds 18,795 icons in 48 categories, addressed as `<cat>:<concept>` so the key reads
+like the picture: `infra:server`, `aws:ec2`, `ai:llm`, `si:php`.
 
-```
-crates/iconbase      Rust —— 命令行 + 库(crates.io: iconbase)
-packages/iconbase    JS   —— 命令行 + 库(npm: iconbase)
-```
+> 中文版:[README.zh.md](README.zh.md)
 
-## 数据从哪来
+## Where the data comes from
 
-图标本体在[数据仓](https://github.com/iconbase/iconbase),它**发版本**(GitHub Release)。
-SDK 取的是那个 release 的固定链接:
+The icons live in the [data repository](https://github.com/iconbase/iconbase), which publishes
+**versions**. The SDK reads that version through a fixed link:
 
 ```
-https://github.com/iconbase/iconbase/releases/latest/download/<资产名>
+https://github.com/iconbase/iconbase/releases/latest/download/<asset>
 ```
 
-那个 302 是 CDN 化的 —— **一次 API 都不用调**,所以没有限流、没有凭据、不会因为
-站点挂了而不能用。下过的资产存在 `~/.cache/iconbase/`,第二次就不出网了。
+That redirect is CDN-backed — **not a single API call**, so there is no rate limit, no token and
+no dependency on the website being up. Downloaded assets are cached under
+`~/.cache/iconbase/<release>/` — the cache follows the *release*, not the tool, so a new version
+of the library is picked up instead of being masked by a stale cache. The version is re-checked
+every six hours (`ICONBASE_CACHE_TTL` in seconds overrides that).
 
-想要别的版本,加 `--release <地址>` 或设 `ICONBASE_RELEASE`。
+Point it at another release with `--release <url>` or `ICONBASE_RELEASE`.
 
-## 命令行
+## Command line
 
 ```sh
-iconbase search 虚拟机 --limit 5     # 搜图标(本地筛,语义表一起上)
-iconbase get infra:server             # 取一枚图标的 SVG
-iconbase icons --ids infra:server     # 取成 data URI(给内嵌用)
-iconbase index                        # 分类与每类多少枚
-iconbase api                          # 打印基址
+iconbase search 虚拟机 --limit 5     # search — Chinese names, aliases, English names, ids
+iconbase get infra:server             # one icon, SVG on stdout, byte for byte
+iconbase icons --ids infra:server     # data URIs, for embedding
+iconbase compose badge --icon infra:server --rl x2   # compose, computed locally
+iconbase index                        # categories and how many icons each holds
+iconbase api                          # print the bases
 ```
 
-`--release <地址>` 换一个 release,`--site <地址>` 换一个站点基址。
+`--release <url>` switches release, `--site <url>` switches the website base. `--help` prints
+the usage.
 
-## 库
+## Library
 
 Rust:
 
 ```rust
 let ib = iconbase::Iconbase::new();
+
 for hit in ib.search("虚拟机", 5)? {
     println!("{} {}", hit.id, hit.zh);
 }
+
 let svg = ib.get("infra:server")?;
+let uris = ib.icons(&["infra:server"])?;
 ```
 
-JS:
+JavaScript:
 
 ```js
 import { search, get, icons, compose } from 'iconbase';
 
-const hits = await search('虚拟机', 5);
-const svg = await get('infra:server');
+const hits = await search('虚拟机', 5);   // search
+const svg = await get('infra:server');   // one icon
+const uri = await icons('infra:server'); // data URI
+const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // compose
 ```
 
-## 两边的差别(说清楚,免得踩坑)
+Search runs locally: the index, the name table and the semantic tables are downloaded once and
+then filtered on your machine. The same query returns the same hits everywhere — website,
+command line, library.
 
-- **合成(compose)目前只有 JS 那份。** JS 包带合成引擎(`compose('badge', {...})`),
-  Rust v1 只做数据层(搜、取、索引、data URI)。合成的移植记在
-  [mneme #19](https://github.com/iconbase/mneme/issues/19)。
-- **搜索引擎是同一份规则,两处实现。** JS 是 `packages/iconbase/src/engine/match.mjs`
-  (照着站点那份抄的),Rust 是 `crates/iconbase/src/matching.rs`。改词表规则要改两处 ——
-  改一处就会出现「网页找得到、命令行找不到」这种没法查的错。
+## What differs between the two
 
-## 发版
+- **Composition exists in the JavaScript package only.** It ships the zero-dependency rendering
+  engine (`compose('badge', {...})`, computed on your machine — the worker is not involved).
+  The Rust crate is data-only in v1 (search, fetch, index, data URIs). Porting the renderer is
+  tracked in [mneme #20](https://github.com/iconbase/mneme/issues/20).
+- **The search rules are one set of rules, two implementations** — `match.mjs` in JavaScript,
+  `matching.rs` in Rust. They are kept in step by a parity harness
+  (`scripts/parity.mjs`): the same requests go through both command lines and the output has to
+  match byte for byte. It runs in CI. A change to the rules has to change both, or the website
+  and the command line drift apart — the kind of bug nobody can chase down later.
 
-打标签 `v<版本>`:
+## Release
+
+Tag `v<version>`:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-发版流水线做三件事:编二进制(linux / macos / windows)挂到 GitHub Release、
-发 crates.io、发 npm。前两样只要仓自带令牌;后一样要 `NPM_TOKEN`。
-crates.io 与 npm 的令牌都在仓的 secrets 里配。
+The pipeline builds the binaries (Linux, macOS, Windows), attaches them to the GitHub release,
+publishes to crates.io and publishes to npm. The first two need nothing but the repository's own
+token; npm needs an `NPM_TOKEN` secret. A release does not have to ship all three.
 
-## 许可
+## License
 
-Apache-2.0。图标本体的许可在[数据仓](https://github.com/iconbase/iconbase)的
-`NOTICE.md` 与 `licenses/`。
+Apache-2.0. The license of the icons themselves is in the data repository's `NOTICE.md` and
+`licenses/`.

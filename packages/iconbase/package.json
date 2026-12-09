@@ -1,7 +1,7 @@
 {
   "name": "iconbase",
-  "version": "0.1.0",
-  "description": "iconbase 的命令行与库 —— 架构图图标库。数据从数据仓的 release 取,合成在本地算,不依赖站点。",
+  "version": "0.2.0",
+  "description": "Command line and library for iconbase — an icon library for architecture diagrams. Data comes from the data repository's release: no token, no rate limit, no dependency on the website.",
   "type": "module",
   "license": "Apache-2.0",
   "repository": {
@@ -17,8 +17,13 @@
     "iconbase",
     "icons",
     "architecture-diagram",
+    "architecture",
     "svg",
-    "cli"
+    "cli",
+    "icon",
+    "diagram",
+    "cloud",
+    "devops"
   ],
   "bin": {
     "iconbase": "dist/cli.mjs"
@@ -34,7 +39,9 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"

@@ -1,34 +1,41 @@
-# iconbase(JS)
+# iconbase (JavaScript)
 
-架构图图标库 iconbase 的命令行与库。数据从[数据仓](https://github.com/iconbase/iconbase)
-的 release 取 —— 不要凭据,不依赖站点。
+Command line and library for [iconbase](https://github.com/iconbase/iconbase) — an icon library
+for architecture diagrams. The data comes from the data repository's release, so there is no
+token and no dependency on the website.
 
 ```sh
-npm i -g iconbase        # 命令行
+npm i -g iconbase        # the command line
 npx iconbase search 虚拟机 --limit 5
 ```
 
 ```js
 import { search, get, icons, compose } from 'iconbase';
 
-const hits = await search('虚拟机', 5);   // 搜图标
-const svg = await get('infra:server');   // 一枚图标的 SVG
-const uri = await icons('infra:server'); // data URI,给内嵌用
-const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // 合成,本地算
+const hits = await search('虚拟机', 5);   // search
+const svg = await get('infra:server');   // one icon
+const uri = await icons('infra:server'); // data URI, for embedding
+const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // compose
 ```
 
-命令行:
+Command line:
 
 ```sh
-iconbase search 虚拟机 --limit 5     # 搜图标
-iconbase get infra:server             # 取一枚图标的 SVG
-iconbase icons --ids infra:server     # 取成 data URI(给内嵌用)
-iconbase compose badge --icon infra:server --rl x2   # 合成
-iconbase index                        # 分类与每类多少枚
-iconbase api                          # 打印基址
+iconbase search 虚拟机 --limit 5     # search
+iconbase get infra:server             # one icon, SVG on stdout, byte for byte
+iconbase icons --ids infra:server     # data URIs, for embedding
+iconbase compose badge --icon infra:server --rl x2   # compose
+iconbase index                        # categories and how many icons each holds
+iconbase api                          # print the bases
 ```
 
-取别的 release:`--release <地址>` 或 `ICONBASE_RELEASE`。下过的资产缓存在
-`~/.cache/iconbase/`,第二次不出网。
+Composition is computed **locally** by the zero-dependency rendering engine — the worker is not
+involved, and neither is the website.
 
-许可 Apache-2.0;图标本体的许可在数据仓的 `NOTICE.md`。
+Another release: `--release <url>` or `ICONBASE_RELEASE`. Downloaded assets are cached under
+`~/.cache/iconbase/<release>/` — the cache follows the release, so a new version of the library
+is picked up instead of being masked by a stale cache.
+
+> 中文版:[README.zh.md](README.zh.md)
+
+Apache-2.0. The license of the icons themselves is in the data repository's `NOTICE.md`.

@@ -2,7 +2,7 @@
   "name": "iconbase-sdk",
   "private": true,
   "type": "module",
-  "description": "iconbase 的 SDK —— Rust 命令行与库(crates.io)、JS 命令行与库(npm)。",
+  "description": "Command line and libraries for iconbase — an icon library for architecture diagrams. Rust (crates.io) and JavaScript (npm), both named `iconbase`.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

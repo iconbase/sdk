@@ -1,12 +1,12 @@
 [package]
 name = "iconbase"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.82"
-description = "iconbase 的命令行与库 —— 架构图图标库。数据从数据仓的 release 取,不依赖站点。"
+description = "Command line and library for iconbase — an icon library for architecture diagrams. Data comes from the data repository's release: no token, no rate limit, no dependency on the website."
 license = "Apache-2.0"
 repository = "https://github.com/iconbase/sdk"
-keywords = ["iconbase", "icons", "architecture-diagram", "svg", "cli"]
+keywords = ["iconbase", "icons", "architecture-diagram", "architecture", "svg", "cli", "diagram"]
 categories = ["command-line-utilities"]
 readme = "README.md"
 
