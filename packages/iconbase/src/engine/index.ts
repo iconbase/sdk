@@ -17,6 +17,11 @@ export class DrawError extends Error {}
 /** 一个图标源文件:剥掉 <svg> 外壳后的内容 + 几何信息 */
 import { restyleBody, styleFromParams } from './styles.ts';
 
+// 合成表达式 —— 一段文本说清一枚图标怎么合成(规格在 iconbase/sdk 的 spec/compose.md)
+import { parseExpr, compileExpr, hasOperator, ExprError } from './expr.ts';
+export { parseExpr, compileExpr, hasOperator, ExprError } from './expr.ts';
+export type { Expr, Leaf } from './expr.ts';
+
 // 色表也从这个包里出 —— 前端要按 id 拼地址,构建要读同一份 ✓
 export { STYLES, STYLE_BY_ID, styleOf, styleFromParams, restyleBody, remapColor } from './styles.ts';
 export type { Style } from './styles.ts';
@@ -676,7 +681,14 @@ async function resolveIcon(id: string, getIcon: GetIcon): Promise<IconSrc> {
     if (!src) throw new DrawError(`合成 id 产出的不是 SVG:${raw}`);
     return src;
   }
-  // 3) 库里的 id
+  // 3) 一段合成表达式(嵌套的时候):先合成,再当图标用
+  if (hasOperator(raw)) {
+    const svg = await renderExpr(raw, getIcon);
+    const src = parseIconSvg(svg);
+    if (!src) throw new DrawError(`表达式产出的不是 SVG:${raw}`);
+    return src;
+  }
+  // 4) 库里的 id
   const icon = await getIcon(raw);
   if (!icon) throw new DrawError(`找不到图标 ${raw} —— 去首页查 id:/`);
   return icon;
@@ -1107,8 +1119,7 @@ async function badge(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
     if (!raw) throw new DrawError('缺 text(角标文字),如 /draw/badge?icon=infra:disk-array&rl=x2');
     if (raw.startsWith('@')) {
       const bid = raw.slice(1, 60);
-      const ic = await getIcon(bid);
-      if (!ic) throw new DrawError(`角标里找不到图标 ${bid} —— 去首页查 id:`);
+      const ic = await resolveIcon(bid, getIcon);
       badges.push({ pos: posOf(p), text: bid, icon: ic });
     } else {
       badges.push({ pos: posOf(p), text: raw.slice(0, 12) });
@@ -1123,12 +1134,23 @@ async function badge(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
 /** in —— 框内放内容(#8 全/半包围的运行时版):内容是图标或文字(支持 \n 换行) */
 async function inFrame(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
   const { icon, id } = await needIcon(p, getIcon);
+  const content = p.get('in');
+  const text = (p.get('text') || '').replace(/\r/g, '').slice(0, 40);
   if (!icon.inner) {
+    // 表达式来的(fb=c):不是框型图标就把内容压正中 —— 框型图标进框,别的压正中
+    if (p.get('fb') === 'c') {
+      const bp = new URLSearchParams(p);
+      bp.set('icon', p.get('icon') || '');
+      bp.delete('in');
+      bp.delete('text');
+      bp.delete('pos');
+      bp.delete('fb');
+      bp.set('c', content || text);
+      return badge(bp, getIcon);
+    }
     throw new DrawError(`${id} 不是框型/底座图标(没声明内容区)—— 框在 frame: 分类,底座在 base:;用 /editor 挑`);
   }
   const inner = icon.inner;
-  const content = p.get('in');
-  const text = (p.get('text') || '').replace(/\r/g, '').slice(0, 40);
   if (!content && !text) {
     throw new DrawError('缺内容:in=<图标id> 或 text=<文字>,如 /draw/in?icon=frame:whiteboard&in=common:atom');
   }
@@ -1322,9 +1344,15 @@ async function stack(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
   const layout = p.get('layout') || 'h';
   const L = STACK_LAYOUTS[layout];
   if (!L) throw new DrawError(`layout 只认 ${Object.keys(STACK_LAYOUTS).join(' / ')},收到:${layout}`);
-  const raw = (p.get('icons') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 4);
-  if (raw.length !== L.n) {
-    throw new DrawError(`layout=${layout} 要 ${L.n} 枚图标,给了 ${raw.length} 枚 —— icons=以逗号分隔,如 icons=aws:ec2,aws:s3`);
+  const raw = (p.get('icons') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5);
+  // h / v 的枚数不写死(表达式那边 2–5 枚);grid / tri 是特定的摆法,枚数得对上
+  const free = layout === 'h' || layout === 'v';
+  if (raw.length < 2 || (!free && raw.length !== L.n)) {
+    throw new DrawError(
+      free
+        ? `layout=${layout} 要 2–5 枚图标,给了 ${raw.length} 枚 —— icons=以逗号分隔,如 icons=aws:ec2,aws:s3`
+        : `layout=${layout} 要 ${L.n} 枚图标,给了 ${raw.length} 枚 —— icons=以逗号分隔,如 icons=aws:ec2,aws:s3`,
+    );
   }
   // 项内只能有一枚角标修饰(逗号分隔,项内没有 &):id?rl=x2
   const items = await Promise.all(raw.map(async (s) => {
@@ -1337,8 +1365,7 @@ async function stack(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
     const val = m![2];
     if (val.startsWith('@')) {
       const bid = val.slice(1, 60);
-      const ic = await getIcon(bid);
-      if (!ic) throw new DrawError(`角标里找不到图标 ${bid} —— 去首页查 id:`);
+      const ic = await resolveIcon(bid, getIcon);
       return { id: s.slice(0, q), badge: { pos, text: bid, icon: ic } };
     }
     return { id: s.slice(0, q), badge: { pos, text: val.slice(0, 12) } };
@@ -1372,6 +1399,38 @@ async function stack(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
 }
 
 // ---------------------------------------------------------------- 入口
+
+/**
+ * 合成表达式 → 产物。
+ *
+ * 表达式是糖:底下还是那套 kind + 参数,渲染器一个都没改。
+ * 样式参数(theme/style/scale/ink/px)从查询串来 —— 表达式里没有 ? &,走私不了。
+ */
+export async function renderExpr(
+  expr: string,
+  getIcon: GetIcon,
+  extra?: URLSearchParams,
+): Promise<string> {
+  let kind: string;
+  let params: Record<string, string>;
+  try {
+    const node = parseExpr(expr);
+    const isIcon = async (id: string): Promise<boolean> => {
+      try {
+        return !!(await getIcon(id));
+      } catch {
+        return false;
+      }
+    };
+    ({ kind, params } = await compileExpr(node, isIcon));
+  } catch (e) {
+    if (e instanceof ExprError) throw new DrawError(e.message);
+    throw e;
+  }
+  const p = new URLSearchParams(extra);
+  for (const [k, v] of Object.entries(params)) p.set(k, v);
+  return renderDraw(kind, p, getIcon);
+}
 
 export async function renderDraw(kind: string, p: URLSearchParams, getIcon: GetIcon): Promise<string> {
   // 配色:palette=macaron 之类 —— 取图标时就换好色,后面各 kind 不用管

@@ -49,7 +49,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "npm run build",
-    "test": "npm run build && node --test test/engine.test.mjs test/cli.test.mjs"
+    "test": "npm run build && node --test test/engine.test.mjs test/expr.test.mjs test/draw.test.mjs test/cli.test.mjs test/release.test.mjs test/property.test.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

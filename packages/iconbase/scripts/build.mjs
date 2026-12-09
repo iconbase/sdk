@@ -63,12 +63,14 @@ export declare class Iconbase {
   get(id: string): Promise<string>;
   icons(ids: string | string[]): Promise<Record<string, string>>;
   compose(kind: string, params?: ComposeParams): Promise<string>;
+  draw(expr: string): Promise<string>;
   index(): Promise<any>;
 }
 export declare function search(query: string, limit?: number): Promise<any[]>;
 export declare function get(id: string): Promise<string>;
 export declare function icons(ids: string | string[]): Promise<Record<string, string>>;
 export declare function compose(kind: string, params?: ComposeParams): Promise<string>;
+export declare function draw(expr: string): Promise<string>;
 export declare function index(): Promise<any>;
 `,
 );

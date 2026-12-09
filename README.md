@@ -36,7 +36,7 @@ Point it at another release with `--release <url>` or `ICONBASE_RELEASE`.
 iconbase search 虚拟机 --limit 5     # search — Chinese names, aliases, English names, ids
 iconbase get infra:server             # one icon, SVG on stdout, byte for byte
 iconbase icons --ids infra:server     # data URIs, for embedding
-iconbase compose badge --icon infra:server --rl x2   # compose, computed locally
+iconbase compose 'infra:server^2'     # compose — one expression says how
 iconbase index                        # categories and how many icons each holds
 iconbase api                          # print the bases
 ```
@@ -62,13 +62,33 @@ let uris = ib.icons(&["infra:server"])?;
 JavaScript:
 
 ```js
-import { search, get, icons, compose } from 'iconbase';
+import { search, get, icons, compose, draw } from 'iconbase';
 
 const hits = await search('虚拟机', 5);   // search
 const svg = await get('infra:server');   // one icon
 const uri = await icons('infra:server'); // data URI
-const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // compose
+const badge = await draw('infra:server^2');        // compose — one expression
+const legacy = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // the old form
 ```
+
+### Composition is an expression
+
+One expression says how a composed icon comes out:
+
+```
+infra:server^2                a badge on the upper right
+frame:whiteboard{你好}         text inside a frame
+infra:server--aws:ec2         side by side
+infra:server||{生产}           text below
+```
+
+The notation: `^` `^^` `_` `__` are the four corners, `--` and `||` are the two layouts, `[…]`
+puts something inside, `{…}` is forced text and `@id` is a forced icon. Anything else is looked
+up as an icon first — and is text if the library has no such icon.
+
+The grammar, the semantics and the conformance cases are in
+[`spec/compose.md`](spec/compose.md) — the TypeScript and Rust implementations run **the same
+cases**, so the two cannot drift apart.
 
 Search runs locally: the index, the name table and the semantic tables are downloaded once and
 then filtered on your machine. The same query returns the same hits everywhere — website,

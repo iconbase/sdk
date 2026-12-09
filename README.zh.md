@@ -32,7 +32,7 @@ https://github.com/iconbase/iconbase/releases/latest/download/<资产名>
 iconbase search 虚拟机 --limit 5     # 搜图标(中文名、别名、英文名、id 都认)
 iconbase get infra:server             # 取一枚图标的 SVG,原样输出
 iconbase icons --ids infra:server     # 取成 data URI(给内嵌用)
-iconbase compose badge --icon infra:server --rl x2   # 合成,本地算
+iconbase compose 'infra:server^2'     # 合成 —— 一段表达式说清怎么合
 iconbase index                        # 分类与每类多少枚
 iconbase api                          # 打印基址
 ```
@@ -57,13 +57,31 @@ let uris = ib.icons(&["infra:server"])?;
 JS:
 
 ```js
-import { search, get, icons, compose } from 'iconbase';
+import { search, get, icons, compose, draw } from 'iconbase';
 
 const hits = await search('虚拟机', 5);   // 搜
 const svg = await get('infra:server');   // 取一枚
 const uri = await icons('infra:server'); // data URI
-const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // 合成
+const badge = await draw('infra:server^2');        // 合成 —— 一段表达式
+const legacy = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // 老写法
 ```
+
+### 合成是一段表达式
+
+一段表达式说清一枚合成图标怎么合出来:
+
+```
+infra:server^2                右上角标「2」
+frame:whiteboard{你好}         文字进框里
+infra:server--aws:ec2         左右
+infra:server||{生产}           下接文字
+```
+
+记号:`^` `^^` `_` `__` 是四角,`--` `||` 是两种布局,`[…]` 是放进里面,`{…}` 是强制文字,
+`@id` 是强制图标;其他先按图标认 —— 库里没有就是文字。
+
+文法、语义与一致性用例在 [`spec/compose.md`](spec/compose.md) —— TS 与 Rust 两处实现跑的是
+**同一份用例**,所以不会走偏。
 
 搜索在本地筛:索引、名字表、语义表下一次下完,之后就在自己机器上筛。同一个词,
 网页、命令行、库里给的是同一个结果。

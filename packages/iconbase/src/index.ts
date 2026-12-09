@@ -8,10 +8,12 @@
 //   const hits = await search('虚拟机');
 //   const svg  = await compose('badge', { icon: 'infra:server', rl: 'x2' });
 export { Release, RELEASE_BASE, untar } from './release.js';
+export { parseExpr, compileExpr, hasOperator } from './engine/expr.js';
 export type { IconMeta, SearchHit } from './release.js';
 
 import { Release, RELEASE_BASE } from './release.js';
-import { renderDraw, parseIconSvg } from './engine/index.js';
+import { renderDraw, renderExpr, parseIconSvg } from './engine/index.js';
+import { hasOperator } from './engine/expr.js';
 import { termIcons, matchQuery } from './engine/match.mjs';
 import { hydrate } from './engine/id.mjs';
 
@@ -91,9 +93,24 @@ export class Iconbase {
     return hits.slice(0, limit);
   }
 
-  /** 一枚图标的 SVG 原文 */
+  /** 一枚图标的 SVG 原文 —— id 是表达式就合成出来 */
   async get(id: string): Promise<string> {
+    if (hasOperator(id)) return this.draw(id);
     return this.release.icon(id);
+  }
+
+  /**
+   * 合成表达式 → SVG。
+   *
+   *   await ib.draw('infra:server^2');              右上角标「2」
+   *   await ib.draw('frame:whiteboard{你好}');      文字进框里
+   *   await ib.draw('infra:server--aws:ec2');       左右
+   *
+   * 规格在 iconbase/sdk 的 spec/compose.md。
+   */
+  async draw(expr: string): Promise<string> {
+    const getIcon = async (id: string) => parseIconSvg(await this.release.icon(id));
+    return renderExpr(expr, getIcon);
   }
 
   /** 取图标(给内嵌用):id → data URI */
@@ -134,7 +151,9 @@ export const search = (query: string, limit = 20) => DEFAULT.search(query, limit
 export const get = (id: string) => DEFAULT.get(id);
 /** 取图标 → data URI */
 export const icons = (ids: string | string[]) => DEFAULT.icons(ids);
-/** 合成一枚 */
+/** 合成一枚(老的:kind + 参数) */
 export const compose = (kind: string, params?: ComposeParams) => DEFAULT.compose(kind, params);
+/** 合成表达式 → SVG(新的主导写法) */
+export const draw = (expr: string) => DEFAULT.draw(expr);
 /** 分类索引 */
 export const index = () => DEFAULT.index();

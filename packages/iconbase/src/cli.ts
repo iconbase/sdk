@@ -28,7 +28,8 @@ const usage = `iconbase —— 架构图图标库的命令行
 
   iconbase search <词> [--limit N]           搜图标
   iconbase get <id> [--out 文件]             取一枚图标的 SVG
-  iconbase compose <kind> [--icon X] [--rl Y] [--c Z] [--text T] [--icons a,b] [--layout h]
+  iconbase compose <表达式>                     合成(新写法:一段文本说清怎么合)
+  iconbase compose <kind> [--icon X] [--rl Y]   合成(老写法:kind + 参数)
   iconbase icons --ids a,b                   取图标(data URI,给内嵌用)
   iconbase index                              分类与每类多少枚
   iconbase api                                打印基址
@@ -39,6 +40,9 @@ const usage = `iconbase —— 架构图图标库的命令行
 
 // 每个命令要几个位置参数
 const ARITY: Record<string, number> = { api: 0, index: 0, search: 1, get: 1, compose: 1, icons: 0 };
+
+// compose 的 kind —— 给了就是老写法,没给就是表达式(新写法)
+const KINDS = ['icon', 'badge', 'in', 'icon-text', 'text-icon', 'icon-text-v', 'stack'];
 
 if (!rest.length || has('--help')) {
   console.log(usage);
@@ -90,7 +94,8 @@ try {
     }
   } else if (cmd === 'compose') {
     const kind = rest[1];
-    const svg = await ib.compose(kind, {
+    // kind 是那几个固定的名字 → 老写法;否则就是一段表达式(新写法)
+    const svg = KINDS.includes(kind) ? await ib.compose(kind, {
       icon: flag('--icon'),
       icons: flag('--icons'),
       text: flag('--text'),
@@ -106,7 +111,7 @@ try {
       scale: flag('--scale'),
       px: flag('--px'),
       theme: flag('--theme'),
-    });
+    }) : await ib.draw(kind);
     const out = flag('--out');
     if (out) {
       const { writeFileSync } = await import('node:fs');

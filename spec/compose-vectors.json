@@ -1,0 +1,223 @@
+{
+  "version": 1,
+  "note": "合成表达式的一致性用例 —— 两处实现(TS 与 Rust)都必须过这一份。expr → 期望的 kind 与参数。",
+  "icons": [
+    "infra:server",
+    "infra:api",
+    "aws:ec2",
+    "frame:whiteboard",
+    "common:atom",
+    "infra:disk-array"
+  ],
+  "cases": [
+    {
+      "expr": "infra:server",
+      "kind": "icon",
+      "params": {
+        "icon": "infra:server"
+      }
+    },
+    {
+      "expr": "infra:server^2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "2"
+      }
+    },
+    {
+      "expr": "infra:server^@aws:ec2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "@aws:ec2"
+      }
+    },
+    {
+      "expr": "infra:server_2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "rl": "2"
+      }
+    },
+    {
+      "expr": "infra:server^^2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "lu": "2"
+      }
+    },
+    {
+      "expr": "infra:server__2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ll": "2"
+      }
+    },
+    {
+      "expr": "infra:server^1_2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "1",
+        "rl": "2"
+      }
+    },
+    {
+      "expr": "(frame:whiteboard)[infra:api]",
+      "kind": "in",
+      "params": {
+        "icon": "(frame:whiteboard)",
+        "in": "infra:api",
+        "fb": "c"
+      }
+    },
+    {
+      "expr": "frame:whiteboard{你好}",
+      "kind": "in",
+      "params": {
+        "icon": "frame:whiteboard",
+        "text": "你好",
+        "fb": "c"
+      }
+    },
+    {
+      "expr": "infra:server{API}",
+      "kind": "in",
+      "params": {
+        "icon": "infra:server",
+        "text": "API",
+        "fb": "c"
+      }
+    },
+    {
+      "expr": "infra:server--aws:ec2",
+      "kind": "stack",
+      "params": {
+        "icons": "infra:server,aws:ec2",
+        "layout": "h"
+      }
+    },
+    {
+      "expr": "infra:server||aws:ec2",
+      "kind": "stack",
+      "params": {
+        "icons": "infra:server,aws:ec2",
+        "layout": "v"
+      }
+    },
+    {
+      "expr": "infra:server--aws:ec2--infra:api",
+      "kind": "stack",
+      "params": {
+        "icons": "infra:server,aws:ec2,infra:api",
+        "layout": "h"
+      }
+    },
+    {
+      "expr": "infra:server--{生产}",
+      "kind": "icon-text",
+      "params": {
+        "icon": "infra:server",
+        "text": "生产"
+      }
+    },
+    {
+      "expr": "{生产}--infra:server",
+      "kind": "text-icon",
+      "params": {
+        "icon": "infra:server",
+        "text": "生产"
+      }
+    },
+    {
+      "expr": "infra:server||{生产}",
+      "kind": "icon-text-v",
+      "params": {
+        "icon": "infra:server",
+        "text": "生产"
+      }
+    },
+    {
+      "expr": "(infra:server[aws:ec2])^NEW",
+      "kind": "badge",
+      "params": {
+        "icon": "(infra:server[aws:ec2])",
+        "ru": "NEW"
+      }
+    },
+    {
+      "expr": "infra:server--hello",
+      "kind": "icon-text",
+      "params": {
+        "icon": "infra:server",
+        "text": "hello"
+      }
+    },
+    {
+      "expr": "infra:server--{infra:api}",
+      "kind": "icon-text",
+      "params": {
+        "icon": "infra:server",
+        "text": "infra:api"
+      }
+    },
+    {
+      "expr": "infra:server--infra:nosuch",
+      "kind": "icon-text",
+      "params": {
+        "icon": "infra:server",
+        "text": "infra:nosuch"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "expr": "",
+      "error": "表达式是空的"
+    },
+    {
+      "expr": "infra:server^1^2",
+      "error": "一角一枚"
+    },
+    {
+      "expr": "infra:server__2__3",
+      "error": "一角一枚"
+    },
+    {
+      "expr": "(infra:server",
+      "error": "缺 )"
+    },
+    {
+      "expr": "infra:server[aws:ec2",
+      "error": "缺 ]"
+    },
+    {
+      "expr": "infra:server{生产",
+      "error": "缺 }"
+    },
+    {
+      "expr": "infra:server--",
+      "error": "这儿缺东西"
+    },
+    {
+      "expr": "infra:server?",
+      "error": "不认的字符"
+    },
+    {
+      "expr": "infra:server&rl=2",
+      "error": "不认的字符"
+    },
+    {
+      "expr": "hello",
+      "error": "至少要有一枚图标"
+    },
+    {
+      "expr": "{只有文字}",
+      "error": "至少要有一枚图标"
+    }
+  ]
+}

@@ -10,12 +10,12 @@ npx iconbase search 虚拟机 --limit 5
 ```
 
 ```js
-import { search, get, icons, compose } from 'iconbase';
+import { search, get, icons, compose, draw } from 'iconbase';
 
 const hits = await search('虚拟机', 5);   // search
 const svg = await get('infra:server');   // one icon
 const uri = await icons('infra:server'); // data URI, for embedding
-const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // compose
+const badge = await draw('infra:server^2');        // compose — one expression
 ```
 
 Command line:
@@ -24,13 +24,25 @@ Command line:
 iconbase search 虚拟机 --limit 5     # search
 iconbase get infra:server             # one icon, SVG on stdout, byte for byte
 iconbase icons --ids infra:server     # data URIs, for embedding
-iconbase compose badge --icon infra:server --rl x2   # compose
+iconbase compose 'infra:server^2'     # compose — one expression says how
 iconbase index                        # categories and how many icons each holds
 iconbase api                          # print the bases
 ```
 
 Composition is computed **locally** by the zero-dependency rendering engine — the worker is not
 involved, and neither is the website.
+
+One expression says how a composed icon comes out:
+
+```
+infra:server^2                a badge on the upper right
+frame:whiteboard{你好}         text inside a frame
+infra:server--aws:ec2         side by side
+```
+
+`^` `^^` `_` `__` are the four corners, `--` and `||` the two layouts, `[…]` puts something
+inside, `{…}` is forced text and `@id` a forced icon. The grammar and the conformance cases are
+in [`spec/compose.md`](https://github.com/iconbase/sdk/blob/main/spec/compose.md).
 
 Another release: `--release <url>` or `ICONBASE_RELEASE`. Downloaded assets are cached under
 `~/.cache/iconbase/<release>/` — the cache follows the release, so a new version of the library
