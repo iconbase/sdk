@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.0 — 2026-12-09
+
+### Added
+
+- **Composition is an expression.** One piece of text says how a composed icon comes out:
+  `infra:server^2` (a badge on the upper right), `frame:whiteboard{Hello}` (text inside a
+  frame), `infra:server--aws:ec2` (side by side). The notation: `^` `^^` `_` `__` are the four
+  corners, `--` and `||` the two layouts, `[…]` puts something inside, `{…}` is forced text and
+  `@id` a forced icon; anything else is looked up as an icon first and is text if the library
+  has no such icon.
+- **A specification and conformance cases** — `spec/compose.md` (and `spec/compose.zh.md`) plus
+  `spec/compose-vectors.json`. Both implementations run the same cases, so the rules cannot
+  drift between them.
+- **`draw(expr)`** in the library, and `iconbase compose <expression>` on the command line.
+  `get` takes an expression too and composes it. The older `compose(kind, params)` stays.
+
+The website takes expressions as well: `/draw/<expression>`, `api/icons.json?ids=<expression>`
+and the search box (a query with a notation in it is composed and shown). The old
+`/draw/<kind>?<params>` form keeps working.
+
 ## 0.2.0 — 2026-12-09
 
 ### Fixed
