@@ -23,7 +23,9 @@ fn splits_ids() {
 #[test]
 fn finds_the_tag_in_a_url() {
     assert_eq!(
-        key_of_url("https://github.com/iconbase/iconbase/releases/download/ce44e78d3d43/index.json"),
+        key_of_url(
+            "https://github.com/iconbase/iconbase/releases/download/ce44e78d3d43/index.json"
+        ),
         Some("ce44e78d3d43".to_string())
     );
 }
@@ -128,10 +130,7 @@ fn unpacks_a_category_and_caches_it() {
         ("infra/api.svg", b"<svg id=\"api\"/>"),
     ]);
     let mut routes = common::Routes::new();
-    routes.insert(
-        "/cat-infra.tar.gz".to_string(),
-        (200, tgz, Vec::new()),
-    );
+    routes.insert("/cat-infra.tar.gz".to_string(), (200, tgz, Vec::new()));
     let server = serve(routes);
     let r = Release::new(Some(&server.base()));
     let files = r.category_files("infra").unwrap();
@@ -157,10 +156,7 @@ fn an_id_without_a_colon_is_an_error_not_a_panic() {
 
     let tgz = make_tar_gz(&[("infra/server.svg", b"<svg/>")]);
     let mut routes = common::Routes::new();
-    routes.insert(
-        "/cat-infra.tar.gz".to_string(),
-        (200, tgz, Vec::new()),
-    );
+    routes.insert("/cat-infra.tar.gz".to_string(), (200, tgz, Vec::new()));
     let server = serve(routes);
     let r = Release::new(Some(&server.base()));
     let err = r.icon("infra").unwrap_err();

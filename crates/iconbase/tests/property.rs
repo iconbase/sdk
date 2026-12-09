@@ -114,10 +114,7 @@ fn vocab_scores_are_from_a_fixed_set() {
         let Some((id, score)) = vocab_score(&w, &ctx.vocab) else {
             continue;
         };
-        assert!(
-            [95, 92, 87].contains(&score),
-            "「{w}」给了 {score}"
-        );
+        assert!([95, 92, 87].contains(&score), "「{w}」给了 {score}");
         assert!(known.contains(&id), "「{w}」指到了不存在的 {id}");
     }
 }
@@ -180,7 +177,8 @@ fn the_tag_is_found_in_a_url() {
             .filter(|c| !"/?#".contains(*c))
             .collect();
         let tag = if tag.is_empty() { "x".to_string() } else { tag };
-        let url = format!("https://github.com/iconbase/iconbase/releases/download/{tag}/index.json");
+        let url =
+            format!("https://github.com/iconbase/iconbase/releases/download/{tag}/index.json");
         assert_eq!(key_of_url(&url), Some(tag));
     }
     assert_eq!(key_of_url("https://example.com/a/b"), None);
@@ -208,7 +206,11 @@ fn ids_split_into_cat_and_concept() {
             .chars()
             .filter(|c| !":/ \t".contains(*c))
             .collect();
-        let concept = if concept.is_empty() { "x".into() } else { concept };
+        let concept = if concept.is_empty() {
+            "x".into()
+        } else {
+            concept
+        };
         let id = format!("{cat}:{concept}");
         let (c, k) = split_id(&id);
         assert_eq!(c, cat);

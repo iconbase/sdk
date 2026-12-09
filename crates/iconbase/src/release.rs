@@ -299,7 +299,13 @@ impl Release {
         match self.probe() {
             Ok(tag) => {
                 let key = tag.unwrap_or_else(|| hash_key.clone());
-                map.insert(self.base.clone(), Resolved { key: key.clone(), at: now });
+                map.insert(
+                    self.base.clone(),
+                    Resolved {
+                        key: key.clone(),
+                        at: now,
+                    },
+                );
                 fs::create_dir_all(cache_root()).ok();
                 if let Ok(s) = serde_json::to_string(&map) {
                     fs::write(&file, s).ok();
@@ -481,7 +487,9 @@ mod tests {
     #[test]
     fn key_of_url_finds_the_tag() {
         assert_eq!(
-            key_of_url("https://github.com/iconbase/iconbase/releases/download/ce44e78d3d43/index.json"),
+            key_of_url(
+                "https://github.com/iconbase/iconbase/releases/download/ce44e78d3d43/index.json"
+            ),
             Some("ce44e78d3d43".into())
         );
         assert_eq!(

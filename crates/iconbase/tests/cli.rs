@@ -46,7 +46,10 @@ fn api_prints_two_bases() {
 fn an_unknown_command_fails() {
     let (code, _, stderr) = cli(&["nope"]);
     assert_ne!(code, 0);
-    assert!(stderr.contains("nope") || stderr.contains("unrecognized"), "{stderr}");
+    assert!(
+        stderr.contains("nope") || stderr.contains("unrecognized"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -89,7 +92,10 @@ fn get_prints_the_svg_verbatim() {
     let (code, stdout, stderr) = cli(&["get", "infra:server", "--release", &s.base()]);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.starts_with("<svg "), "{stdout}");
-    assert!(stdout.ends_with("</svg>\n"), "结尾要跟 release 里的原件一字不差");
+    assert!(
+        stdout.ends_with("</svg>\n"),
+        "结尾要跟 release 里的原件一字不差"
+    );
 }
 
 #[test]

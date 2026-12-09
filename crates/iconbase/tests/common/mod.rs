@@ -106,10 +106,7 @@ fn handle_one(
         Some(r) => r.clone(),
         None => (404, b"no such asset".to_vec(), Vec::new()),
     };
-    let mut head = format!(
-        "HTTP/1.1 {status} X\r\ncontent-length: {}\r\n",
-        body.len()
-    );
+    let mut head = format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\n", body.len());
     for (k, v) in &headers {
         head.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -152,10 +149,7 @@ pub fn fixture_release() -> Routes {
     let server = svg("Server", "#334155");
     let api = svg("API", "#0ea5e9");
     let ec2 = svg("EC2", "#f59e0b");
-    let infra = make_tar_gz(&[
-        ("infra/server.svg", &server),
-        ("infra/api.svg", &api),
-    ]);
+    let infra = make_tar_gz(&[("infra/server.svg", &server), ("infra/api.svg", &api)]);
     let aws = make_tar_gz(&[("aws/ec2.svg", &ec2)]);
 
     let index = r#"{"cats":[{"cat":"infra","count":2},{"cat":"aws","count":1}]}"#;
