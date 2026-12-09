@@ -1,6 +1,6 @@
 {
   "name": "@iconbase/cli",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Command line and library for iconbase — an icon library for architecture diagrams. Data comes from the data repository's release: no token, no rate limit, no dependency on the website.",
   "type": "module",
   "license": "Apache-2.0",

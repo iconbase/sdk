@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1 — 2026-12-10
+
+### Changed
+
+- **The text badge is a small vertical pill now** — rounded on the left and right, flat on the
+  top and the bottom — instead of a circle. It is about half the area, so it stops covering the
+  icon it sits on.
+
 ## 0.4.0 — 2026-12-09
 
 ### Added

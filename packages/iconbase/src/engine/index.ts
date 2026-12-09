@@ -1001,8 +1001,8 @@ function drawBadge(b: BadgeSpec, o: BadgeOpts): BadgeDraw {
   const ring = o.ringCls ? `class="${o.ringCls}"` : `stroke="${o.ring}"`;
   // 字多了就缩号 —— 三个字(gcp、x12)不缩,能撑掉半个图标
   const emW = textW(text, 1);
-  const r = 4.6 * scale;
-  const fsUse = bubble || emW <= 0 ? fs : Math.max(2.4, Math.min(fs, (r * 2 - 2.6 * scale) / emW));
+  // 字多了要缩 —— 竖牌的宽上限 11 单位,不然会盖住大半个图标
+  const fsUse = bubble || emW <= 0 ? fs : Math.max(2.4, Math.min(fs, (11 * scale - 2.6 * scale) / emW));
   const tw = textW(text, fsUse);
   if (bubble) {
     // 气泡:白底圆角矩形 + 尾巴指向图标中心;画在角上,占的面积比圆标大
@@ -1030,28 +1030,37 @@ function drawBadge(b: BadgeSpec, o: BadgeOpts): BadgeDraw {
       cx: x + bw / 2, cy: y + bh / 2, hx: bw / 2 + 0.35, hy: bh / 2 + 0.35,
     };
   }
-  // 圆标:文字放不下就自动长成胶囊(stadium)
-  const off = r + 0.6;
-  const { cx, cy } = anchorOf(pos, off);
+  // 角标(文字):**左右圆边、上下平边**的一枚小竖牌
+  //
+  // 为什么不是圆标:圆标直径 9.2(字号才 4.6)—— 一半是空的,还占角。
+  // 竖牌贴着角放,字大一点、占的地方小一点。
   const stroke = r2(Math.max(0.9, 1.2 * scale));
   const st = Math.max(0.9, 1.2 * scale) / 2;
-  if (tw <= r * 2 - 2.6 * scale) {
-    return {
-      svg:
-        `<circle cx="${r2(cx)}" cy="${r2(cy)}" r="${r2(r)}" fill="${bg}" ${ring} stroke-width="${stroke}" paint-order="stroke"/>` +
-        textEl({ x: cx, y: cy, fs: fsUse, s: text, fill: fg, anchor: 'middle', weight: 700 }),
-      cx, cy, hx: r + st, hy: r + st,
-    };
-  }
-  const bw = tw + 3.4 * scale;
-  // 中间:胶囊横着放在正中
-  const x = pos === 'c' ? (24 - bw) / 2 : pos.includes('r') ? 23.4 - bw : 0.6;
-  const y = pos === 'c' ? 12 - r : pos === 'ru' || pos === 'lu' ? 0.6 : 23.4 - r * 2;
+  const m = 0.35 + st; // 边距(含描边的一半)
+  const bh = Math.max(6.8 * scale, fsUse * 1.6); // 高
+  const bw = Math.max(4.4 * scale, tw + 2.6 * scale); // 宽(字要放得下)
+  // 两端是半圆、上下是平边 —— 一条路径画出来(rect 的 rx 会把上下也磨圆)
+  const cx = pos === 'c' ? 12 : pos.includes('r') ? 24 - (bw / 2 + m) : bw / 2 + m;
+  const cy = pos === 'c' ? 12 : pos === 'ru' || pos === 'lu' ? bh / 2 + m : 24 - (bh / 2 + m);
+  const x = cx - bw / 2;
+  const y = cy - bh / 2;
+  const r = Math.min(bh / 2, bw / 2); // 两端的圆角:不超过宽的一半
+  const d =
+    `M${r2(x)} ${r2(y)}` +
+    `H${r2(x + bw - r)}` +
+    `A${r2(r)} ${r2(r)} 0 0 1 ${r2(x + bw)} ${r2(y + r)}` +
+    `V${r2(y + bh - r)}` +
+    `A${r2(r)} ${r2(r)} 0 0 1 ${r2(x + bw - r)} ${r2(y + bh)}` +
+    `H${r2(x)}` +
+    `A${r2(r)} ${r2(r)} 0 0 1 ${r2(x)} ${r2(y + bh - r)}` +
+    `V${r2(y + r)}` +
+    `A${r2(r)} ${r2(r)} 0 0 1 ${r2(x + r)} ${r2(y)}` +
+    `Z`;
   return {
     svg:
-      `<rect x="${r2(x)}" y="${r2(y)}" width="${r2(bw)}" height="${r2(r * 2)}" rx="${r2(r)}" fill="${bg}" ${ring} stroke-width="${stroke}" paint-order="stroke"/>` +
-      textEl({ x: x + bw / 2, y: y + r, fs: fsUse, s: text, fill: fg, anchor: 'middle', weight: 700 }),
-    cx: x + bw / 2, cy: y + r, hx: bw / 2 + st, hy: r + st,
+      `<path d="${d}" fill="${bg}" ${ring} stroke-width="${stroke}" paint-order="stroke"/>` +
+      textEl({ x: cx, y: cy, fs: fsUse, s: text, fill: fg, anchor: 'middle', weight: 700 }),
+    cx, cy, hx: bw / 2 + st, hy: bh / 2 + st,
   };
 }
 
