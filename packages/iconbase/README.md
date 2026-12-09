@@ -5,8 +5,8 @@ for architecture diagrams. The data comes from the data repository's release, so
 token and no dependency on the website.
 
 ```sh
-npm i -g iconbase        # the command line
-npx iconbase search 虚拟机 --limit 5
+npm i -g @iconbase/cli     # the command line (the command is still `iconbase`)
+iconbase search 虚拟机 --limit 5
 ```
 
 ```js

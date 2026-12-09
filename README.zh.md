@@ -5,7 +5,7 @@
 | 仓内 | 发到 | 装 |
 | --- | --- | --- |
 | `crates/iconbase` | crates.io | `cargo install iconbase` |
-| `packages/iconbase` | npm | `npm i -g iconbase` —— 或 `npx iconbase` |
+| `packages/iconbase` | npm(`@iconbase/cli`) | `npm i -g @iconbase/cli` —— 命令还是 `iconbase` |
 
 库里有 18,795 枚图标、48 个分类,键名是 `<cat>:<concept>`,读起来就是画面:
 `infra:server`、`aws:ec2`、`ai:llm`、`si:php`。

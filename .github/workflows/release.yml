@@ -3,7 +3,7 @@ name: release
 # sdk 发版 —— 打一个标签,三样东西一起发:
 #   1. 二进制(下载即用,不用自己编 rust)
 #   2. crates.io 上的 crate( cargo install iconbase )
-#   3. npm 上的包( npx iconbase )
+#   3. npm 上的包( @iconbase/cli —— npm 上那个 iconbase 名字被近似名策略占了)
 #
 # 为什么二进制也发:编一次要装 rust toolchain,脚本里的机器不一定有。
 #
@@ -118,7 +118,7 @@ jobs:
       - run: npm install
       - name: 发 npm
         if: env.HAS_NPM_TOKEN == 'true'
-        run: npm publish --workspace iconbase
+        run: npm publish --workspace @iconbase/cli --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

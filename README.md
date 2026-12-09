@@ -6,7 +6,7 @@ for architecture diagrams. Both implementations are called `iconbase`:
 | In this repo | Published as | Install |
 | --- | --- | --- |
 | `crates/iconbase` | crates.io | `cargo install iconbase` |
-| `packages/iconbase` | npm | `npm i -g iconbase` — or `npx iconbase` |
+| `packages/iconbase` | npm (`@iconbase/cli`) | `npm i -g @iconbase/cli` — the command is still `iconbase` |
 
 The library holds 18,795 icons in 48 categories, addressed as `<cat>:<concept>` so the key reads
 like the picture: `infra:server`, `aws:ec2`, `ai:llm`, `si:php`.

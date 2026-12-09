@@ -12,7 +12,7 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspace iconbase",
-    "test": "npm run test --workspace iconbase"
+    "build": "npm run build --workspace @iconbase/cli",
+    "test": "npm run test --workspace @iconbase/cli"
   }
 }

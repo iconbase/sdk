@@ -4,8 +4,8 @@
 数据从数据仓的 release 取 —— 不要凭据,不依赖站点。
 
 ```sh
-npm i -g iconbase        # 命令行
-npx iconbase search 虚拟机 --limit 5
+npm i -g @iconbase/cli     # 命令行(命令还是 iconbase)
+iconbase search 虚拟机 --limit 5
 ```
 
 ```js
