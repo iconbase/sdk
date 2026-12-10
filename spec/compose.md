@@ -164,7 +164,12 @@ set of rules does not drift between them.
 | The kind | Written out | **Read off the structure** |
 | A composed id | `infra:server?rl=2` | `infra:server^2` |
 
-The old form stays (addresses already in use do not break), but:
+**The id of a composed icon is that expression** — `infra:server^2` is not just an address, it is
+the name of the icon: it works as the base of another composition, it fits in `ids=`, it goes
+anywhere a key goes.
+
+The old form is a **compatibility layer**, recorded here and nowhere else (addresses already in
+use do not break), but:
 
 - **New addresses, the documentation and the prompts for agents all use expressions**
 - `/draw/<kind>?<params>` and `/draw/<expression>` share one path — an expression holds at

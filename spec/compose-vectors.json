@@ -221,6 +221,31 @@
         "icon": "infra:server",
         "ru": "@noto:1st-place-medal"
       }
+    },
+    {
+      "expr": "aws:ecs_{1}",
+      "kind": "badge",
+      "params": {
+        "icon": "aws:ecs",
+        "rl": "1"
+      }
+    },
+    {
+      "expr": "infra:server^{新}",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "新"
+      }
+    },
+    {
+      "expr": "infra:server^{新}_x2",
+      "kind": "badge",
+      "params": {
+        "icon": "infra:server",
+        "ru": "新",
+        "rl": "x2"
+      }
     }
   ],
   "errors": [

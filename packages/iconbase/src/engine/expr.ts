@@ -175,11 +175,41 @@ class Parser {
       const text = this.readBraceBody();
       atom = { t: 'text', text, src: this.s.slice(start, this.i) };
     } else {
-      const w = this.word();
+      let w = this.word();
       if (!w) this.error('这儿缺东西');
-      // id 后面可以跟一段风格:`cat:concept#(macaron)`
-      const style = this.styleSuffix();
-      atom = { t: 'atom', text: style ? `${w}#(${style})` : w, src: this.s.slice(start, this.i) };
+      // 角标的内容用大括号强制成文字:`aws:ecs_{1}`
+      // —— 词读到「{」为止,末尾那个记号是**角标**的,不是「放进里面」
+      // (不这么认,{1} 会被当成「把 1 放进 aws:ecs_ 里」✗)
+      const cm = /(\^{1,2}|_{1,2})$/.exec(w);
+      let forced: Corner | null = null;
+      if (cm && this.peek() === '{') {
+        const marker = cm[1];
+        w = w.slice(0, w.length - marker.length);
+        this.i++;
+        forced = { marker, content: this.readBraceBody(), forced: true };
+        atom = { t: 'atom', text: w, src: w };
+      } else {
+        // id 后面可以跟一段风格:`cat:concept#(macaron)`
+        const style = this.styleSuffix();
+        atom = { t: 'atom', text: style ? `${w}#(${style})` : w, src: this.s.slice(start, this.i) };
+      }
+      // 后面可以挂角标:`(a)^1`、`(a)^{1}`
+      const corners: Corner[] = [];
+      if (forced) corners.push(forced);
+      for (;;) {
+        const mark = this.cornerMarker();
+        if (!mark) break;
+        this.i += mark.length;
+        corners.push(this.cornerContent(mark));
+      }
+      if (!corners.length) return atom;
+      return {
+        t: 'cornered',
+        base: atom,
+        baseSrc: atom.src,
+        corners,
+        src: this.s.slice(start, this.i),
+      };
     }
     // 后面可以挂角标:`(a)^1`、`(a)^{1}`
     const corners: Corner[] = [];

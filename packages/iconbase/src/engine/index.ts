@@ -16,6 +16,7 @@ export class DrawError extends Error {}
 
 /** 一个图标源文件:剥掉 <svg> 外壳后的内容 + 几何信息 */
 import { restyleBody, styleFromParams, styleOf, STYLE_BY_ID } from './styles.ts';
+import type { Style } from './styles.ts';
 
 // 合成表达式 —— 一段文本说清一枚图标怎么合成(规格在 iconbase/sdk 的 spec/compose.md)
 import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, ExprError } from './expr.ts';
@@ -676,7 +677,7 @@ async function resolveIcon(id: string, getIcon: GetIcon): Promise<IconSrc> {
   // 2) 合成过的 id:还能再合成、再加角标
   if (bare.includes('?')) {
     const spec = parseComposedId(raw);
-    if (!spec) throw new DrawError(`看不懂的合成 id:${raw}(要 base?rl=x2 或 base?text=… 这种)`);
+    if (!spec) throw new DrawError(`看不懂的合成 id:${raw}(合成过的图标,id 就是一段表达式 —— infra:server^2、frame:board{API}、a--b)`);
     // spec.params 里已经带上了 icon=base,直接再合成一遍
     const svg = await renderDraw(spec.kind, spec.params, getIcon);
     const src = parseIconSvg(svg);
@@ -1443,6 +1444,35 @@ export async function renderExpr(
   return renderDraw(kind, p, getIcon);
 }
 
+/**
+ * 那一枚自己的风格 + 全局的微调 —— 微调照样作用在它身上。
+ *
+ * `#(macaron)` 给的是**色表**(那一枚用哪一族);`?hue=&sat=&light=&stroke=&ink=`
+ * 是全局的微调 —— 那是两回事,所以一枚带自己的色表时,微调不该被丢掉。
+ * (从前是「自己的色表整个顶掉全局的」—— 微调跟着没了,那一枚怎么调都不动。)
+ */
+function mergeStyle(own: Style, p: URLSearchParams): Style {
+  const num = (k: string): number | undefined => {
+    const raw = p.get(k);
+    if (raw == null || raw === '') return undefined;
+    const v = Number(raw);
+    return Number.isFinite(v) ? v : undefined;
+  };
+  const hue = num('hue');
+  const sat = num('sat');
+  const light = num('light');
+  const stroke = num('stroke');
+  const ink = p.get('ink') || undefined;
+  return {
+    ...own,
+    hue: hue ?? own.hue ?? 0,
+    sat: sat ?? own.sat,
+    light: light ?? own.light,
+    ink: ink ?? own.ink,
+    strokeScale: stroke ?? own.strokeScale ?? 1,
+  };
+}
+
 export async function renderDraw(kind: string, p: URLSearchParams, getIcon: GetIcon): Promise<string> {
   // 配色:palette=macaron 之类 —— 取图标时就换好色,后面各 kind 不用管
   // (style= 是角标的形状:disc / bubble —— 两个参数各管各的)
@@ -1454,8 +1484,12 @@ export async function renderDraw(kind: string, p: URLSearchParams, getIcon: GetI
   // 没跟的用全局风格(palette=)。所以不同部分可以不同风格 ✓
   const src: GetIcon = async (id: string) => {
     const [bare, own] = splitStyle(id);
-    const st = own ? styleOf(own) : style;
-    if (own && !st) throw new DrawError(`不认的风格「${own}」—— 风格有:${Object.keys(STYLE_BY_ID).join(' / ')}`);
+    let st = style;
+    if (own) {
+      const ownSt = styleOf(own);
+      if (!ownSt) throw new DrawError(`不认的风格「${own}」—— 风格有:${Object.keys(STYLE_BY_ID).join(' / ')}`);
+      st = mergeStyle(ownSt, p);
+    }
     const ic = await getIcon(bare);
     if (!ic || !st) return ic;
     const out = { ...ic, body: restyleBody(ic.body, st) };

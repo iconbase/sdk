@@ -16,6 +16,8 @@ export interface Style {
   label: string;
   /** 色表:按色相取最近的那个(具体颜色不参与计算,只有色相参与 ✓) */
   palette: string[];
+  /** 色相往哪边转(度)—— 转的是图标自己的色相,不是色表 ✓ */
+  hue?: number;
   /** 目标饱和度(0-1) */
   sat: number;
   /** 目标明度(0-1) */
@@ -144,12 +146,13 @@ export function remapColor(hex: string, style: Style): string {
     // 暗夜那套:白变深
     return hexOf(hsl2rgb(h, s, clamp(style.neutralLight + (l - 0.5) * 0.5, 0.05, 0.95)));
   }
-  const target = paletteAt(style.palette, h);
+  // 色相的旋转:转的是**图标自己的色相**(色表的色相不动 —— 那一族的family 不变 ✓)
+  const target = paletteAt(style.palette, h + (style.hue ?? 0));
   if (!target) {
     // 没有色表(纯参数那一档):色相不动,只改浓淡与明暗
     return hexOf(
       hsl2rgb(
-        h,
+        h + (style.hue ?? 0),
         style.sat * (0.55 + 0.45 * Math.min(1, s / 0.55)),
         clamp(style.light + (l - 0.5) * 0.6, 0.06, 0.96),
       ),
@@ -228,8 +231,10 @@ export function styleFromParams(p: URLSearchParams): Style | null {
     ...b,
     id: base ? b.id : 'custom',
     label: base ? b.label : '自定义',
-    // 色相:给的是「往哪边转」(度),不是绝对色相 —— 命名那档的色相不变
-    palette: hue == null ? b.palette : shiftPalette(b.palette, hue),
+    // 色相:给的是「往哪边转」(度),不是绝对色相 —— 转的是图标自己的色相,
+    // 色表那一族的色相不变 ✓(从前是转色表,可那样转等于没转 —— 插值是相对的)
+    palette: b.palette,
+    hue: hue ?? 0,
     sat: sat ?? b.sat,
     light: light ?? b.light,
     ink: ink ?? b.ink,
@@ -237,12 +242,3 @@ export function styleFromParams(p: URLSearchParams): Style | null {
   };
 }
 
-/** 整张色表转一个角度 —— 「换个色相方向」用 */
-function shiftPalette(palette: string[], deg: number): string[] {
-  return palette.map((c) => {
-    const rgb = parseHex(c);
-    if (!rgb) return c;
-    const { h, s, l } = hslOf(rgb);
-    return hexOf(hsl2rgb(h + deg, s, l));
-  });
-}
