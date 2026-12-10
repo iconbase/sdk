@@ -6,9 +6,16 @@ name: publish-npm
 # 发版时 GitHub 递一张 OIDC 令牌,npm 拿它换一张一次性的发布令牌。
 #
 # 触发:
-#   release 发布   跟着 release 走(打标签 → release 流水线 → 这里)
+#   打标签        v* 推上来就发(正路)
+#   release 发布  跟着 release 走
 #   手动跑        补发
+#
+# 为什么「打标签」才是正路:release 那个事件是 release 工作流自己用 GITHUB_TOKEN 建的,
+# 而 GITHUB_TOKEN 触发的事件**不会再触发别的工作流** —— 靠 release 事件发 npm,会静悄悄地
+# 什么也不跑。标签推送不是 GITHUB_TOKEN 发的 ✓,照跑不误。
 on:
+  push:
+    tags: ['v*']
   release:
     types: [published]
   workflow_dispatch:
