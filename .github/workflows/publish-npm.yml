@@ -52,4 +52,4 @@ jobs:
       - run: npm install
 
       - name: 发 npm
-        run: npm publish --workspace @iconbase/cli --access public
+        run: npm publish --workspace @iconbase/cli --access public --loglevel=silly
