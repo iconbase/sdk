@@ -35,6 +35,13 @@ jobs:
           echo "crate=$crate npm=$npm"
           [ "$crate" = "$npm" ] || { echo "crate 与 npm 的版本不一样"; exit 1; }
 
+      # OIDC 可信发布要 npm ≥ 11.5.1 —— runner 自带的可能更老,不够就升
+      - name: 核 npm 版本
+        run: |
+          echo "自带: $(npm --version)"
+          npm install -g npm@latest
+          echo "升到: $(npm --version)"
+
       - run: npm install
 
       - name: 发 npm
