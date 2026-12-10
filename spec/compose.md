@@ -23,6 +23,8 @@ The older form (`/draw/<kind>?<params>`) still works — see §7.
 | `#(style)` | **Style** — this icon in that palette (`aws:ecs#(macaron)`) |
 | `^` `^^` `_` `__` | A badge: upper right / upper left / lower right / lower left |
 | `--` `\|\|` | Layout: side by side / stacked |
+| `tri:(…)(…)(…)` | **Box**: three shapes as a triangle (one on top, two below) |
+| `square:(…)(…)(…)(…)` | **Box**: four shapes as a square (two by two) |
 
 ## 2. The grammar
 
@@ -200,4 +202,6 @@ infra:server--aws:ec2--infra:api   three in a row
 infra:server^noto:1st-place-medal  a badge that is an icon
 aws:ecs#(macaron)               that icon in the macaron palette
 infra:server#(macaron)^2        that icon in that palette, with a badge
+tri:(dev:architecture)(infra:server)(common:lock)   three as a triangle
+square:(infra:server)(infra:api)(infra:disk)(infra:db)  four as a square
 ```

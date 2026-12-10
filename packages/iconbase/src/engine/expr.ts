@@ -31,12 +31,25 @@ export type Expr =
   | { t: 'group'; e: Expr; src: string }
   | { t: 'cornered'; base: Expr; baseSrc: string; corners: Corner[]; src: string }
   | { t: 'inside'; outer: Expr; inner: Expr; src: string }
-  | { t: 'layout'; dir: 'h' | 'v'; items: Expr[]; src: string };
+  | { t: 'layout'; dir: 'h' | 'v'; items: Expr[]; src: string }
+  | { t: 'box'; shape: string; n: number; items: Expr[]; src: string };
 
 export class ExprError extends Error {}
 
 export const MAX_LEN = 300;
 export const MAX_DEPTH = 8;
+/**
+ * 方框摆法 —— 形状名 → 格数与 engine 的布局。
+ *
+ * `tri:(a)(b)(c)` 三个摆成三角(一个在上、两个在下),
+ * `square:(a)(b)(c)(d)` 四个摆成四格(两行两列)。
+ * 形状自带名字,不用猜 —— 也就不跟风格后缀 `#(风格)` 抢记号。
+ */
+export const SHAPES: Record<string, { n: number; layout: string }> = {
+  tri: { n: 3, layout: 'tri' },
+  square: { n: 4, layout: 'grid' },
+};
+
 /** 角标记号 → engine 的角点键 */
 export const CORNER_POS: Record<string, string> = {
   '^': 'ru',
@@ -55,7 +68,7 @@ export const CORNER_POS: Record<string, string> = {
 const FORBIDDEN = /[?&;\\/\s]/;
 
 /** 表达式里有没有合成记号 —— 用来判断「这是不是一个表达式」 */
-export const hasOperator = (s: string): boolean => /[\^_\[\]{}|]|--|#\(/.test(s);
+export const hasOperator = (s: string): boolean => /[\^_\[\]{}|]|--|#[(\d]|^(tri|square):/.test(s);
 
 /** 像不像一段表达式 —— 带括号的分组也算(嵌套时那层是括号) */
 export const looksLikeExpr = (s: string): boolean => hasOperator(s) || /[()]/.test(s);
@@ -188,6 +201,22 @@ class Parser {
         this.i++;
         forced = { marker, content: this.readBraceBody(), forced: true };
         atom = { t: 'atom', text: w, src: w };
+      } else if (w.endsWith(':') && SHAPES[w.slice(0, -1)]) {
+        // 方框摆法:`tri:(a)(b)(c)` 三个摆成三角、`square:(a)(b)(c)(d)` 四个摆成四格。
+        // 词以冒号结尾、冒号前是形状名 —— 那不是 id(冒号后头得有东西),是方框。
+        const shape = w.slice(0, -1);
+        const items: Expr[] = [];
+        while (this.peek() === '(') {
+          this.i++;
+          const e = this.parseExpr(depth + 1, ')');
+          if (this.peek() !== ')') this.error('缺 )');
+          this.i++;
+          items.push(e);
+        }
+        const want = SHAPES[shape].n;
+        if (!items.length) this.error('方框里得有东西');
+        if (items.length !== want) this.error(`${shape} 要 ${want} 个,里头却有 ${items.length} 个`);
+        atom = { t: 'box', shape, n: want, items, src: this.s.slice(start, this.i) };
       } else {
         // id 后面可以跟一段风格:`cat:concept#(macaron)`
         const style = this.styleSuffix();
@@ -390,6 +419,18 @@ export async function compileExpr(node: Expr, isIcon: IsIcon): Promise<Compiled>
       // fb=c:不是框型图标时,内容压正中(框型图标进框,别的压正中)
       if (inner.kind === 'icon') return { kind: 'in', params: { icon: outer.ref, in: inner.ref, fb: 'c' } };
       return { kind: 'in', params: { icon: outer.ref, text: inner.text, fb: 'c' } };
+    }
+    case 'box': {
+      // 方框摆法 —— 底下就是引擎那套 stack(三角/四格),引擎没动
+      const icons: string[] = [];
+      for (const it of node.items) {
+        const inner = it.t === 'group' ? it.e : it;
+        if (inner.t !== 'atom') throw new ExprError('方框里只能放图标');
+        const term = await atomOf(inner.text, isIcon, new Set());
+        if (term.kind !== 'icon') throw new ExprError('方框里只能放图标');
+        icons.push(term.ref);
+      }
+      return { kind: 'stack', params: { icons: icons.join(','), layout: SHAPES[node.shape].layout } };
     }
     case 'layout': {
       const items: Item[] = [];

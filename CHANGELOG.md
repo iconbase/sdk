@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.2 — 2026-12-10
+
+### Added
+
+- **Box layouts are part of the expression now** — `tri:(a)(b)(c)` puts three shapes in a
+  triangle, `square:(a)(b)(c)(d)` puts four in a square. The shape names itself, so there is
+  nothing to guess — and it does not compete with the style suffix `#(style)` for a sigil.
+
+### Fixed
+
+- **A braced badge was read the wrong way** — `aws:ecs_{1}` should be a badge with the text `1`
+  on the lower right, but it was read as "put 1 inside `aws:ecs_`". The word stops at the `{`, so
+  the marker at its end was taken for part of the base. It works now, and two corners can be
+  mixed (`infra:server^{新}_x2`).
+- **`?hue=` did nothing** — the hue interpolation is relative, and the code used to rotate the
+  palette, which the interpolation then undid. It rotates **the icon's own hue** now (the
+  family's hues stay put).
+- **A per-icon style lost the global tweaks** — `#(macaron)` used to replace the global style
+  outright. The tweaks (hue/sat/light/stroke/ink) now apply to it as well.
+
 ## 0.4.1 — 2026-12-10
 
 ### Changed

@@ -21,6 +21,8 @@
 | `#(风格)` | **风格** —— 那一枚用那个配色(`aws:ecs#(macaron)`) |
 | `^` `^^` `_` `__` | 角标:右上 / 左上 / 右下 / 左下 |
 | `--` `\|\|` | 布局:左右 / 上下 |
+| `tri:(…)(…)(…)` | **方框**:三个摆成三角(一个在上、两个在下) |
+| `square:(…)(…)(…)(…)` | **方框**:四个摆成四格(两行两列) |
 
 ## 2. 文法
 
@@ -182,4 +184,6 @@ infra:server--aws:ec2--infra:api   三枚横排
 infra:server^noto:1st-place-medal  角上放一枚图标
 aws:ecs#(macaron)               那一枚用马卡龙配色
 infra:server#(macaron)^2        那一枚用那个配色,再加角标
+tri:(dev:architecture)(infra:server)(common:lock)   三个摆成三角
+square:(infra:server)(infra:api)(infra:disk)(infra:db)  四个摆成四格
 ```

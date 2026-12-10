@@ -246,6 +246,22 @@
         "ru": "新",
         "rl": "x2"
       }
+    },
+    {
+      "expr": "tri:(infra:server)(infra:api)(common:atom)",
+      "kind": "stack",
+      "params": {
+        "icons": "infra:server,infra:api,common:atom",
+        "layout": "tri"
+      }
+    },
+    {
+      "expr": "square:(infra:server)(infra:api)(infra:disk-array)(aws:ec2)",
+      "kind": "stack",
+      "params": {
+        "icons": "infra:server,infra:api,infra:disk-array,aws:ec2",
+        "layout": "grid"
+      }
     }
   ],
   "errors": [
