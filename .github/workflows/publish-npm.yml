@@ -1,0 +1,41 @@
+name: publish-npm
+
+# 发 npm 包 —— 走 OIDC(可信发布),不用长期令牌,也不用一次性密码。
+#
+# npm 那边把 `@iconbase/cli` 的可信发布者指向这个仓的这个文件;
+# 发版时 GitHub 递一张 OIDC 令牌,npm 拿它换一张一次性的发布令牌。
+#
+# 触发:
+#   release 发布   跟着 release 走(打标签 → release 流水线 → 这里)
+#   手动跑        补发
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # 换一次性发布令牌要这个
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+
+      # 版本要与 crate 的一致 —— 两边是一个东西,版本号不能岔开
+      - name: 核版本
+        run: |
+          crate=$(grep -m1 '^version' crates/iconbase/Cargo.toml | cut -d'"' -f2)
+          npm=$(node -p "require('./packages/iconbase/package.json').version")
+          echo "crate=$crate npm=$npm"
+          [ "$crate" = "$npm" ] || { echo "crate 与 npm 的版本不一样"; exit 1; }
+
+      - run: npm install
+
+      - name: 发 npm
+        run: npm publish --workspace @iconbase/cli --access public
