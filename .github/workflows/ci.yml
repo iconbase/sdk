@@ -40,6 +40,6 @@ jobs:
         with:
           node-version: '24'
       - run: npm install
-      - run: npm run build --workspace iconbase
+      - run: npm run build --workspace @iconbase/cli
       - run: cargo build --release
       - run: node scripts/parity.mjs
