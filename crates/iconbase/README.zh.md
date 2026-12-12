@@ -29,7 +29,7 @@ let svg = ib.get("infra:server")?;
 `~/.cache/iconbase/<版本>/` —— 缓存是跟着版本走的,库里发了新版,命令行不会拿旧缓存挡着。
 
 v1 只做数据层(搜、取、索引、data URI)。合成目前只有 npm 那份,移植记在
-[mneme #20](https://github.com/iconbase/mneme/issues/20)。
+在计划中。
 
 > English: [README.md](README.md)
 

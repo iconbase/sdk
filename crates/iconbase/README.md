@@ -31,7 +31,7 @@ Another release: `--release <url>` or `ICONBASE_RELEASE`. Downloaded assets are 
 is picked up instead of being masked by a stale cache.
 
 v1 is data-only (search, fetch, index, data URIs). Composition exists in the npm package only;
-porting it is tracked in [mneme #20](https://github.com/iconbase/mneme/issues/20).
+porting it is on the roadmap.
 
 > 中文版:[README.zh.md](README.zh.md)
 

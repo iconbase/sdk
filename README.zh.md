@@ -92,7 +92,7 @@ aws:ecs#(macaron)             那一枚用马卡龙配色
 
 - **合成目前只有 JS 那份。** JS 包带零依赖的渲染引擎(`compose('badge', {...})`,本地算,
   不走 worker)。Rust 的 v1 只做数据层(搜、取、索引、data URI);移植记在
-  [mneme #20](https://github.com/iconbase/mneme/issues/20)。
+  在计划中。
 - **搜索引擎的规则是同一份,两处实现** —— JS 的 `match.mjs` 与 Rust 的 `matching.rs`。
   两边靠对拍(`scripts/parity.mjs`)保持一致:同一批请求走两遍命令行,输出要逐字节相同,
   CI 里每次都跑。改了规则要改两处 —— 改一处,网页与命令行就会慢慢走偏,

@@ -102,7 +102,7 @@ command line, library.
 - **Composition exists in the JavaScript package only.** It ships the zero-dependency rendering
   engine (`compose('badge', {...})`, computed on your machine — the worker is not involved).
   The Rust crate is data-only in v1 (search, fetch, index, data URIs). Porting the renderer is
-  tracked in [mneme #20](https://github.com/iconbase/mneme/issues/20).
+  on the roadmap.
 - **The search rules are one set of rules, two implementations** — `match.mjs` in JavaScript,
   `matching.rs` in Rust. They are kept in step by a parity harness
   (`scripts/parity.mjs`): the same requests go through both command lines and the output has to
