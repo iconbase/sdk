@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import zlib from 'node:zlib';
+import { MESSAGES, detectLang } from './i18n.mjs';
 
 export const RELEASE_BASE =
   process.env.ICONBASE_RELEASE || 'https://github.com/iconbase/iconbase/releases/latest/download';
@@ -229,7 +230,7 @@ export class Release {
         if (/HTTP 4\d\d/.test(String(err.message))) throw err; // 4xx 不是网络问题
       }
     }
-    throw new Error(`取不到 ${url} —— ${last?.message || last}`);
+    throw new Error(MESSAGES[detectLang()].cannotFetch(url, String(last?.message || last)));
   }
 
   /** 取一个资产(字节),带缓存 */

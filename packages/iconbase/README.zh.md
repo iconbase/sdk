@@ -28,6 +28,17 @@ iconbase index                        # 分类与每类多少枚
 iconbase api                          # 打印基址
 ```
 
+命令行**默认说英文** —— 它发布在 npm 与 crates.io 上,读者是国际用户;
+中文离得只有一个记号(一个环境变量):
+
+```sh
+iconbase --lang zh search 虚拟机       # 中文
+ICONBASE_LANG=zh iconbase --help      # 脚本里用环境变量
+```
+
+都不给就看系统 locale(`zh_*` → 中文,其余英文)—— 跟 git、curl 一个规矩。
+库里报的错也是同一门语言。
+
 合成是**本地算**的 —— 零依赖的渲染引擎,不走 worker,也不靠站点。
 
 换版本:`--release <地址>` 或 `ICONBASE_RELEASE`。下过的资产缓存在

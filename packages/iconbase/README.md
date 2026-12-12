@@ -29,6 +29,17 @@ iconbase index                        # categories and how many icons each holds
 iconbase api                          # print the bases
 ```
 
+The command line speaks **English by default** — it is published on npm and crates.io, so the
+readers are international. Chinese is one flag (or one environment variable) away:
+
+```sh
+iconbase --lang zh search 虚拟机       # 中文
+ICONBASE_LANG=zh iconbase --help      # same, for scripts
+```
+
+With neither, the system locale decides (`zh_*` → Chinese, everything else → English) — the
+same rule git and curl use. The library's error messages follow the same language.
+
 Composition is computed **locally** by the zero-dependency rendering engine — the worker is not
 involved, and neither is the website.
 

@@ -3,6 +3,7 @@
 // 不依赖站点:站点活着与否,这个命令都能用。
 import { Iconbase } from './index.js';
 import { RELEASE_BASE } from './release.js';
+import { MESSAGES, detectLang, usageText } from './i18n.mjs';
 
 // '--' 之后都是位置参数(跟别处的命令行一个规矩)—— 搜以 '-' 开头的词时要用
 const argv = process.argv.slice(2);
@@ -24,19 +25,12 @@ const SITE = flag('--site', 'https://x-cmd.com/iconbase');
 const release = flag('--release', RELEASE_BASE);
 const ib = new Iconbase({ release });
 
-const usage = `iconbase —— 架构图图标库的命令行
-
-  iconbase search <词> [--limit N]           搜图标
-  iconbase get <id> [--out 文件]             取一枚图标的 SVG
-  iconbase compose <表达式>                     合成(新写法:一段文本说清怎么合)
-  iconbase compose <kind> [--icon X] [--rl Y]   合成(老写法:kind + 参数)
-  iconbase icons --ids a,b                   取图标(data URI,给内嵌用)
-  iconbase index                              分类与每类多少枚
-  iconbase api                                打印基址
-
-  --release <地址>  release 基址(默认 ${RELEASE_BASE})
-  --site <地址>     站点基址(默认线上)
-  --help            这段话`;
+// 文案的语言与内容 —— 与库里报的错共用一份(见 i18n.ts)
+const lang = detectLang(flag('--lang', process.env.ICONBASE_LANG || ''));
+const T = MESSAGES[lang];
+// 库那层的报错也用同一门语言
+process.env.ICONBASE_LANG = lang;
+const usage = usageText(lang, RELEASE_BASE);
 
 // 每个命令要几个位置参数
 const ARITY: Record<string, number> = { api: 0, index: 0, search: 1, get: 1, compose: 1, icons: 0 };
@@ -52,15 +46,15 @@ if (!rest.length || has('--help')) {
 const cmd = rest[0];
 try {
   if (!(cmd in ARITY)) {
-    console.error(`不认识的命令:${cmd}\n\n${usage}`);
+    console.error(`${T.unknownCmd(cmd)}\n\n${usage}`);
     process.exit(2);
   }
   const want = ARITY[cmd];
   if (rest.length - 1 > want) {
-    throw new Error(`多出来的参数:${rest.slice(1 + want).join(' ')}`);
+    throw new Error(T.extraArgs(rest.slice(1 + want).join(' ')));
   }
   if (want > 0 && !rest[1]) {
-    throw new Error(`「${cmd}」要一个参数`);
+    throw new Error(T.needArg(cmd));
   }
   if (cmd === 'api') {
     console.log(release);
@@ -72,13 +66,14 @@ try {
     const q = rest[1];
     const hits = await ib.search(q, Number(flag('--limit', '20')));
     if (!hits.length) {
-      console.log(`没有匹配「${q}」的图标`);
+      console.log(T.noMatch(q));
     } else {
       for (const h of hits) {
-        const sib = h.siblings.length ? `  同概念:${h.siblings.slice(0, 3).join(' ')}` : '';
-        console.log(`${h.id.padEnd(34)} ${(h.zh || h.descEn || '').padEnd(14)}${h.concept ? ' [' + h.concept + ']' : ''}${sib}`);
+        const sib = h.siblings.length ? `${T.sibling}${h.siblings.slice(0, 3).join(' ')}` : '';
+        const name = lang === 'en' ? (h.descEn || h.zh || '') : (h.zh || h.descEn || '');
+        console.log(`${h.id.padEnd(34)} ${name.padEnd(14)}${h.concept ? ' [' + h.concept + ']' : ''}${sib}`);
       }
-      console.log(`\n${hits.length} 条`);
+      console.log(T.hits(hits.length));
     }
   } else if (cmd === 'get') {
     const id = rest[1];
@@ -87,7 +82,7 @@ try {
     if (out) {
       const { writeFileSync } = await import('node:fs');
       writeFileSync(out, svg);
-      console.log(`写到 ${out}`);
+      console.log(T.written(out));
     } else {
       // 原样输出 —— SVG 自带结尾换行,再补一个就重了(重定向到文件时要一字不差)
       process.stdout.write(svg);
@@ -116,13 +111,13 @@ try {
     if (out) {
       const { writeFileSync } = await import('node:fs');
       writeFileSync(out, svg);
-      console.log(`写到 ${out}`);
+      console.log(T.written(out));
     } else {
       process.stdout.write(svg);
     }
   } else if (cmd === 'icons') {
     const ids = flag('--ids');
-    if (!ids) throw new Error('要给 --ids');
+    if (!ids) throw new Error(T.needIds);
     console.log(JSON.stringify(await ib.icons(ids), null, 2));
   }
 } catch (err: any) {
