@@ -28,10 +28,14 @@ async function withRelease(fn) {
   }
 }
 
-/** 跑命令行,连退出码一起收回来 */
+/** 跑命令行,连退出码一起收回来
+ *
+ *  语言钉成中文:这些断言看的是中文文案;命令行默认语言跟系统 locale 走,
+ *  CI 上是英文 —— 不钉住,同一份代码在两处跑出两样结果。
+ */
 async function cli(args) {
   try {
-    const r = await run('node', [CLI, ...args]);
+    const r = await run('node', [CLI, ...args], { env: { ...process.env, ICONBASE_LANG: 'zh' } });
     return { code: 0, stdout: r.stdout, stderr: r.stderr };
   } catch (e) {
     return { code: e.code ?? 1, stdout: e.stdout ?? '', stderr: e.stderr ?? '' };

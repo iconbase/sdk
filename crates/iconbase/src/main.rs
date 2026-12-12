@@ -184,10 +184,18 @@ fn run(cmd: &Cmd, ib: &Iconbase, site: &str, lang: Lang) -> Result<(), iconbase:
                     // 英文优先给英文名,中文优先给中文名
                     let label = match lang {
                         Lang::En => {
-                            if h.desc_en.is_empty() { h.zh.clone() } else { h.desc_en.clone() }
+                            if h.desc_en.is_empty() {
+                                h.zh.clone()
+                            } else {
+                                h.desc_en.clone()
+                            }
                         }
                         Lang::Zh => {
-                            if h.zh.is_empty() { h.desc_en.clone() } else { h.zh.clone() }
+                            if h.zh.is_empty() {
+                                h.desc_en.clone()
+                            } else {
+                                h.zh.clone()
+                            }
                         }
                     };
                     let concept = if h.concept.is_empty() {
