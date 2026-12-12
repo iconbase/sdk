@@ -226,6 +226,9 @@ test('取图标:id 里没有冒号 —— 报错,不是崩', async () => {
   }
 });
 
+// 库的报错文案跟系统 locale 走 —— 这些断言看的是中文,先把语言钉住
+process.env.ICONBASE_LANG = 'zh';
+
 test('服务器整个不在:报的是取不到,不是别的东西', async () => {
   const s = await serve({});
   await s.close();

@@ -9,6 +9,9 @@ use common::{cache_lock, fixture_release, serve, tmp_cache};
 fn cli(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_iconbase"))
         .args(args)
+        // 语言钉成中文:这些断言看的是中文文案;命令行默认语言跟系统 locale 走,
+        // CI 上是英文 —— 不钉住,同一份代码在两处跑出两样结果。
+        .env("ICONBASE_LANG", "zh")
         .output()
         .expect("跑命令");
     (
