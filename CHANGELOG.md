@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.6.0 — 2026-12-20
+
+### Added
+
+- **One data layer for fetching icons** — `IconSource`: the transport is injected (each
+  environment has a different source), the **policy is shared** — a cap on how many are fetched
+  at once, fetched-once-never-again caching, and one fetch per distinct id in a batch. There
+  used to be three separate implementations: the browser one (`compose-local.js`) had
+  concurrency and caching, the Worker one (`/api/icons.json`) was sequential and uncached ⇒
+  300 icons took 47 seconds. The policy now lives in this package.
+- **`@iconbase/cli/engine`** — a standalone entry point for the engine: **pure computation, no
+  dependencies**, safe for the browser and the Worker to import. The main entry carries the
+  release (file reads, downloads, unpacking), which is Node-only. ⇒ The site no longer keeps
+  its own copy of the engine ⇒ one engine, and nothing left to keep in step.
+
+### Verified
+
+- The engine entry produces **byte-identical output** to the site's copy (10 expressions:
+  compositions, badges, box layouts, nesting)
+- 73 tests pass (12 new: 9 for the data layer, 3 for the engine entry)
+
+
 ## 0.4.2 — 2026-12-10
 
 ### Added

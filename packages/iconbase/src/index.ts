@@ -8,10 +8,12 @@
 //   const hits = await search('虚拟机');
 //   const svg  = await compose('badge', { icon: 'infra:server', rl: 'x2' });
 export { Release, RELEASE_BASE, untar } from './release.js';
+export { IconSource, httpTransport, type IconTransport, type IconSourceOptions } from './data/source.js';
 export { parseExpr, compileExpr, hasOperator } from './engine/expr.js';
 export type { IconMeta, SearchHit } from './release.js';
 
 import { Release, RELEASE_BASE } from './release.js';
+import { IconSource } from './data/source.js';
 import { renderDraw, renderExpr, parseIconSvg } from './engine/index.js';
 import { hasOperator } from './engine/expr.js';
 import { termIcons, matchQuery } from './engine/match.mjs';
@@ -20,6 +22,10 @@ import { hydrate } from './engine/id.mjs';
 export interface IconbaseOptions {
   /** release 基址;默认 latest release 的固定链接 */
   release?: string;
+  /** 同时取几枚(默认 16) */
+  concurrency?: number;
+  /** 取图缓存多少字节(默认 4 MB);0 = 不缓存 */
+  cacheBytes?: number;
 }
 
 export interface ComposeParams {
@@ -42,9 +48,23 @@ export interface ComposeParams {
 
 export class Iconbase {
   release: Release;
+  /** 取图的那一层 —— 缓存与并发都在这里 */
+  source: IconSource;
 
   constructor(opts: IconbaseOptions = {}) {
     this.release = new Release(opts.release || RELEASE_BASE);
+    this.source = new IconSource({
+      // 命令行的数据源是 release(解包后本地读)—— 取不到就是没有
+      transport: async (id: string) => {
+        try {
+          return await this.release.icon(id);
+        } catch {
+          return null;
+        }
+      },
+      concurrency: opts.concurrency,
+      cacheBytes: opts.cacheBytes,
+    });
   }
 
   /** 搜图标 —— 索引 + 名字表 + 语义表,本地筛 */
@@ -96,7 +116,10 @@ export class Iconbase {
   /** 一枚图标的 SVG 原文 —— id 是表达式就合成出来 */
   async get(id: string): Promise<string> {
     if (hasOperator(id)) return this.draw(id);
-    return this.release.icon(id);
+    const svg = await this.source.get(id);
+    // 取不到就让它按老样子报错(Rust 那份也报同一个)⇒ 两边的输出仍然一致
+    if (!svg) return this.release.icon(id);
+    return svg;
   }
 
   /**
@@ -109,7 +132,10 @@ export class Iconbase {
    * 规格在 iconbase/sdk 的 spec/compose.md。
    */
   async draw(expr: string): Promise<string> {
-    const getIcon = async (id: string) => parseIconSvg(await this.release.icon(id));
+    const getIcon = async (id: string) => {
+      const svg = await this.source.get(id);
+      return svg ? parseIconSvg(svg) : null;
+    };
     return renderExpr(expr, getIcon);
   }
 
@@ -120,9 +146,13 @@ export class Iconbase {
       .filter(Boolean)
       .sort(); // 排一下 —— 两边(Rust 与 JS)出来的顺序要一样
     const out: Record<string, string> = {};
+    // 一次取完(并发有上限)—— 串行地一枚一枚取,300 枚要 47 秒
+    const got = await this.source.getMany(list);
     for (const id of list) {
-      const svg = await this.release.icon(id);
-      out[id] = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
+      const svg = got.get(id);
+      // 取不到 = 报错(跟以前一样,Rust 那份也是报错)⇒ 不要改成「跳过」
+      if (!svg) await this.release.icon(id);
+      out[id] = `data:image/svg+xml;base64,${Buffer.from(svg as string, 'utf8').toString('base64')}`;
     }
     return out;
   }
@@ -133,7 +163,10 @@ export class Iconbase {
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
     }
-    const getIcon = async (id: string) => parseIconSvg(await this.release.icon(id));
+    const getIcon = async (id: string) => {
+      const svg = await this.source.get(id);
+      return svg ? parseIconSvg(svg) : null;
+    };
     return renderDraw(kind, p, getIcon);
   }
 
