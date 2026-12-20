@@ -53,7 +53,9 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "npm run build",
-    "test": "npm run build && node --test test/engine.test.mjs test/expr.test.mjs test/draw.test.mjs test/cli.test.mjs test/release.test.mjs test/property.test.mjs test/data.test.mjs test/engine-entry.test.mjs"
+    "test": "npm run build && node --test test/engine.test.mjs test/expr.test.mjs test/draw.test.mjs test/cli.test.mjs test/release.test.mjs test/property.test.mjs test/data.test.mjs test/engine-entry.test.mjs && node scripts/golden.mjs",
+    "golden": "npm run build && node scripts/golden.mjs",
+    "golden:update": "npm run build && node scripts/golden.mjs --update"
   },
   "devDependencies": {
     "esbuild": "^0.25.0",

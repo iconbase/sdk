@@ -30,6 +30,17 @@ jobs:
       - run: npm install
       - run: npm test
 
+  # 金标准 —— 引擎的输出钉成哈希;改了引擎就知道是哪一条变了
+  golden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install
+      - run: npm run golden --workspace @iconbase/cli
+
   # 对拍 —— 两份命令行,同一批请求,输出要逐字节相同
   parity:
     runs-on: ubuntu-latest

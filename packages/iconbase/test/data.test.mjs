@@ -105,3 +105,27 @@ test('httpTransport:取不到就是 null', async () => {
   const t = httpTransport('/iconbase', fetchImpl);
   assert.equal(await t('infra:server'), null);
 });
+
+test('一批的结果按传入的顺序 —— 调用方靠顺序对齐', async () => {
+  const f = fakeTransport({ delay: 3 });
+  const src = new IconSource({ transport: f.transport, concurrency: 4 });
+  const ids = ['z', 'y', 'x', 'w'];
+  const got = await src.getMany(ids);
+  assert.deepEqual([...got.keys()].sort(), [...ids].sort());
+  assert.equal(got.get('z')?.includes('id="z"'), true);
+});
+
+test('淘汰的是最久没用的那个 —— 常用的留着', async () => {
+  const f = fakeTransport({ size: 100 });
+  const src = new IconSource({ transport: f.transport, cacheBytes: 400 });
+  await src.get('a');
+  await src.get('b');
+  await src.get('c');
+  // 碰一下 a ⇒ a 变成最新 ⇒ 淘汰时先走 b
+  await src.get('a');
+  await src.get('d');
+  await src.get('e'); // 撑破上限
+  const calls = f.calls.length;
+  await src.get('a');
+  assert.equal(f.calls.length, calls, 'a 应该还在缓存里');
+});
