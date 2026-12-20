@@ -14,13 +14,15 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flate2::read::GzDecoder;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+
+use crate::safe::{is_safe_key, is_safe_rel_path, safe_join};
 
 pub const RELEASE_BASE: &str = "https://github.com/iconbase/iconbase/releases/latest/download";
 
@@ -30,12 +32,30 @@ const PROBE: &str = "index.json";
 /// 多久重新认一次版本(秒)。认一次是一次网络往返,所以别太勤
 const TTL_DEFAULT: u64 = 21600; // 6 小时
 
+// ---- 大小上限 ----
+//
+// release 里的东西是**别人给的**。一个 50 KB 的 tarball 能解开成 50 MB
+// (1000:1 的压缩比很平常)—— 没有上限的话,一个小文件就能把进程撑爆。
+//
+// 两道闸:
+//   下载按**字节**算(压缩后的体积)—— 太大就不收
+//   解开按**输出大小**算(解压后的体积)—— 这才是真正会吃内存的那一头
+//
+// 数字怎么定的:真数据里最大的资产是 search-index.json(约 1.6 MB),
+// 最大的单枚图标 214 KB,一整个库的图标解开大约 60 MB。
+// ⇒ 下载 64 MB、解开 256 MB:比真的宽裕得多,又挡得住解压炸弹。
+pub const MAX_DOWNLOAD: u64 = 64 * 1024 * 1024;
+pub const MAX_UNPACK: u64 = 256 * 1024 * 1024;
+
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
     Http(String),
     Json(serde_json::Error),
     Tar(String),
+    /// 名字/路径不合法(带 `..`、绝对路径……)—— 不加前缀,
+    /// 好让两边的命令行输出逐字节相同(对拍盯着)
+    Invalid(String),
     Missing(String),
 }
 
@@ -46,6 +66,7 @@ impl std::fmt::Display for Error {
             Error::Http(s) => write!(f, "{s}"),
             Error::Json(e) => write!(f, "JSON 解析失败:{e}"),
             Error::Tar(s) => write!(f, "解开图标包失败:{s}"),
+            Error::Invalid(s) => write!(f, "{s}"),
             Error::Missing(s) => write!(f, "{s}"),
         }
     }
@@ -206,6 +227,19 @@ pub struct KwEntry {
 ///   <cat>:<concept>          平铺分类
 ///   <cat>/v<n>:<concept>     版本化分类
 ///
+/// ⚠️ **与 JS 那边的拆法要一致** —— 同一个 id,两边拆出来的分类与概念
+/// 必须一样,不然一边取得到、一边取不到:
+///   - JS:`packages/iconbase/src/id.ts` 的 splitId
+///     (release 那份取图标用它;data/source.ts 拼静态路径也用它)
+///   - Rust:本函数
+///
+/// 版本化的 id(`infra/v0:server`)里那个 `v0` **不是分类** ——
+/// 两边都得拆成 `infra` / `server`。
+///
+/// ⚠️ JS 与 Rust 在**多层斜杠**的 id 上不一样(JS 取最后一个 `/` 之前,
+/// Rust 取第一个 `/` 之后)—— 那是早有的分歧,两边都安全(都没有 `..` 落到
+/// 缓存外面),只是消息不同。不要顺手改。
+///
 /// 清单里不重复存这三样 —— 存了两遍,迟早走偏(数据仓的 catalog.tsv 与清单
 /// 就这么错过一次)。读进来的时候从 id 补上。
 pub fn split_id(id: &str) -> (String, String) {
@@ -224,12 +258,29 @@ struct Resolved {
     at: u64,
 }
 
+/// 一个分类里的图标正文:概念名 → 内容
+pub type CategoryFiles = HashMap<String, Vec<u8>>;
+
+/// 分类 → 该分类的图标(下载一次,多处共享)
+pub type CategoryCache = HashMap<String, Arc<CategoryFiles>>;
+
 pub struct Release {
     base: String,
     agent: ureq::Agent,
     /// 探版本的那个:不跟跳转 —— 要看的正是 Location
     probe_agent: ureq::Agent,
     key: Mutex<Option<String>>,
+    /// 分类包 —— 已经取过的直接拿来用(按分类记着)
+    ///
+    /// 为什么要有:取一枚图标要整个分类包(几十 MB 的 tar)。
+    /// 同一个分类的几枚**串行**取时,第二次走落盘的记号(`.stamp`)——
+    /// 但**并发**取时,那几个线程会一齐去下载并解开同一个包。
+    /// ⇒ 缓存解开后的结果,同一个分类只下、解一次。
+    ///
+    /// 锁的用法:整个 `load_category` 都在锁里 ——
+    /// 第二个来的线程会**等**第一个把包解好,然后直接拿缓存。
+    /// (只在读缓存时加锁是不够的:那样几个线程会一齐冲进下载。)
+    cats: Mutex<CategoryCache>,
 }
 
 impl Default for Release {
@@ -260,6 +311,7 @@ impl Release {
             agent,
             probe_agent,
             key: Mutex::new(None),
+            cats: Mutex::new(HashMap::new()),
         }
     }
 
@@ -288,7 +340,8 @@ impl Release {
         let ttl = ttl_seconds();
         let hit = map.get(&self.base).cloned();
         if let Some(h) = &hit {
-            if ttl > 0 && now.saturating_sub(h.at) < ttl {
+            // key 是**服务器给的** —— 带 `../` 的话缓存目录就高出一层了
+            if ttl > 0 && now.saturating_sub(h.at) < ttl && is_safe_key(&h.key) {
                 *self.key.lock().unwrap() = Some(h.key.clone());
                 return Ok(h.key.clone());
             }
@@ -296,7 +349,13 @@ impl Release {
         let hash_key = format!("h-{}", fnv1a(&self.base));
         match self.probe() {
             Ok(tag) => {
-                let key = tag.unwrap_or_else(|| hash_key.clone());
+                // 认出来的 tag 是**服务器给的**(302 的 Location 头)——
+                // Location 里带 `../` 的话,key 就是 `..` ⇒ 缓存目录高出一层,
+                // 写盘就跑到缓存根外面了。认不出的就按散列。
+                let key = match tag {
+                    Some(t) if is_safe_key(&t) => t,
+                    _ => hash_key.clone(),
+                };
                 map.insert(
                     self.base.clone(),
                     Resolved {
@@ -313,7 +372,10 @@ impl Release {
             }
             Err(_) => {
                 // 连不上:用上次认的那版(没有就按散列 —— 取资产时会报「取不到」)
-                let key = hit.map(|h| h.key).unwrap_or_else(|| hash_key.clone());
+                let key = match hit {
+                    Some(h) if is_safe_key(&h.key) => h.key,
+                    _ => hash_key.clone(),
+                };
                 *self.key.lock().unwrap() = Some(key.clone());
                 Ok(key)
             }
@@ -341,8 +403,27 @@ impl Release {
             }
             match self.agent.get(url).call() {
                 Ok(resp) => {
+                    // 下载也有上限 —— 先看 Content-Length(有的话),再按实际读的字节数卡一道
+                    if let Some(len) = resp
+                        .header("content-length")
+                        .and_then(|v| v.parse::<u64>().ok())
+                    {
+                        if len > MAX_DOWNLOAD {
+                            return Err(Error::Http(format!(
+                                "下载的东西太大了({len} 字节,上限 {MAX_DOWNLOAD})"
+                            )));
+                        }
+                    }
                     let mut buf = Vec::new();
-                    resp.into_reader().read_to_end(&mut buf)?;
+                    // 限长的 reader —— 超了就是超了,不会先把内存吃满
+                    resp.into_reader()
+                        .take(MAX_DOWNLOAD + 1)
+                        .read_to_end(&mut buf)?;
+                    if buf.len() as u64 > MAX_DOWNLOAD {
+                        return Err(Error::Http(format!(
+                            "下载的东西太大了(超过 {MAX_DOWNLOAD} 字节)"
+                        )));
+                    }
                     return Ok(buf);
                 }
                 Err(ureq::Error::Status(code, resp)) => {
@@ -363,7 +444,9 @@ impl Release {
     /// 取一个资产(字节),带缓存
     pub fn asset(&self, name: &str) -> Result<Vec<u8>> {
         let key = self.resolve()?;
-        let file = cache_root().join(&key).join(name);
+        // 名字里带 `..` 的话,拼出来就跑到缓存目录外面了 —— 不认
+        let file = safe_join(&cache_root().join(&key), name)
+            .ok_or_else(|| Error::Invalid(format!("资产名不合法:{name}")))?;
         if let Ok(buf) = fs::read(&file) {
             return Ok(buf);
         }
@@ -383,14 +466,37 @@ impl Release {
     ///
     /// 包内的路径是 `<分类>/<概念>.svg`,所以缓存目录就是 CACHE/<版本>/cat/ ——
     /// 分类是路径的一部分。
+    ///
+    /// ⚠️ **同时取同一分类的几枚** ⇒ 只会下载并解开**一次**。
+    /// 没有这道闸的话,并发取 N 枚同一分类的图标 ⇒ 同一个 tarball 下载解包 N 次
+    /// (串行时是 1 次 —— 落盘的记号生效了)。并发把这个老问题放大了好几倍。
+    ///
+    /// 与 JS 那份(`packages/iconbase/src/release.ts` 的 categoryFiles)同一套规矩。
     pub fn category_files(&self, cat: &str) -> Result<HashMap<String, Vec<u8>>> {
+        // 整个过程都在锁里 ——
+        // 后来的线程会**等**前面那个把包解好,然后直接拿缓存。
+        // (只在读缓存时加锁是不够的:那样几个线程会一齐冲进下载。)
+        let mut cats = self.cats.lock().unwrap();
+        // 已经取过的那个分类 —— 直接拿来用
+        if let Some(hit) = cats.get(cat) {
+            return Ok(hit.as_ref().clone());
+        }
+        let files = self.load_category(cat)?;
+        cats.insert(cat.to_string(), Arc::new(files.clone()));
+        Ok(files)
+    }
+
+    /// 真去取那个分类包 —— 下载、解包、落盘
+    fn load_category(&self, cat: &str) -> Result<HashMap<String, Vec<u8>>> {
         let key = self.resolve()?;
         let dir = cache_root().join(&key).join("cat");
+        // 分类名也是外面来的(id 里的那一段)—— 带 `..` 的话缓存目录就跑到别处去了
+        let sub =
+            safe_join(&dir, cat).ok_or_else(|| Error::Invalid(format!("分类名不合法:{cat}")))?;
         let stamp = dir.join(format!(".{cat}.stamp"));
         if let Ok(text) = fs::read_to_string(&stamp) {
             if !text.trim().is_empty() {
                 let mut out = HashMap::new();
-                let sub = dir.join(cat);
                 if let Ok(rd) = fs::read_dir(&sub) {
                     for e in rd.flatten() {
                         let name = e.file_name().to_string_lossy().to_string();
@@ -407,7 +513,10 @@ impl Release {
         let files = self.extract_tar(&self.asset(&format!("cat-{cat}.tar.gz"))?)?;
         fs::create_dir_all(&dir)?;
         for (name, body) in &files {
-            let to = dir.join(name);
+            // 落盘前再查一遍:名字拼出来必须还在缓存目录之内
+            let Some(to) = safe_join(&dir, name) else {
+                continue;
+            };
             if let Some(parent) = to.parent() {
                 fs::create_dir_all(parent)?;
             }
@@ -420,8 +529,13 @@ impl Release {
     /// 解开 .tar.gz —— 只取普通文件
     fn extract_tar(&self, raw: &[u8]) -> Result<HashMap<String, Vec<u8>>> {
         let mut out = HashMap::new();
+        // 解压也要有上限 —— 压缩比 1000:1 很平常(50 MB 能压成 50 KB),
+        // 没有上限的话一个小 tarball 就能把进程撑爆(OOM)。
+        // 外面套一个限长的 reader:解出来的字节数超了就报错。
         let dec = GzDecoder::new(raw);
-        let mut archive = tar::Archive::new(dec);
+        let mut limited = dec.take(MAX_UNPACK + 1);
+        let mut archive = tar::Archive::new(&mut limited);
+        let mut total: u64 = 0;
         for entry in archive.entries()? {
             let mut entry = entry.map_err(|e| Error::Tar(e.to_string()))?;
             if entry.header().entry_type().is_dir() {
@@ -435,6 +549,20 @@ impl Release {
             let name = path.trim_start_matches("./").to_string();
             if is_junk(&name) {
                 continue;
+            }
+            // 名字是**包给的** —— `..` 与绝对路径一律不认
+            // (tar crate 的 path() 不挡这些,要自己挡:见 safe.rs)
+            if !is_safe_rel_path(&name) {
+                continue;
+            }
+            // 头里写的大小先看一眼 —— 太大了就不读它(读它就是往内存里塞)
+            let size = entry.header().size().unwrap_or(0);
+            total += size;
+            // 解出来的总量也有上限 —— 免得一个包塞几百兆
+            if total > MAX_UNPACK {
+                return Err(Error::Tar(format!(
+                    "解开的内容太大了(上限 {MAX_UNPACK} 字节)"
+                )));
             }
             let mut body = Vec::new();
             entry.read_to_end(&mut body)?;

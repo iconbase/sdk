@@ -151,6 +151,25 @@ fn icons_are_data_uris_sorted_by_id() {
 }
 
 #[test]
+fn a_dead_server_says_it_cannot_fetch_not_that_the_icon_is_missing() {
+    // ⚠️ 「这一枚没有」与「取的时候炸了」是两回事 ——
+    // 用户网络抖一下,不该被告知这枚图标不存在。
+    let _g = cache_lock();
+    std::env::set_var("XDG_CACHE_HOME", tmp_cache("cli-dead"));
+    let mut s = serve(fixture_release());
+    let base = s.base();
+    s.stop(); // 服务器整个不在了
+    let (code, _, stderr) = cli(&["get", "infra:server", "--release", &base]);
+    assert_eq!(code, 2);
+    // 报的是「取不到」,不是「release 里没有这枚图标」
+    assert!(stderr.contains("取不到"), "{stderr}");
+    assert!(
+        !stderr.contains("release 里没有这枚图标"),
+        "不该说成「没有这一枚」:{stderr}"
+    );
+}
+
+#[test]
 fn icons_needs_the_ids() {
     let (code, _, stderr) = cli(&["icons"]);
     assert_eq!(code, 2);

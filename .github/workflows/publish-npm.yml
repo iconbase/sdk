@@ -35,12 +35,17 @@ jobs:
           registry-url: https://registry.npmjs.org
 
       # 版本要与 crate 的一致 —— 两边是一个东西,版本号不能岔开
+      # 标签也要对得上 —— 照 release.yml 的 check job 那样:
+      #   标签是 v0.6.0 才发 0.6.0;标签与版本岔开了,发出来的东西对不上号
       - name: 核版本
         run: |
           crate=$(grep -m1 '^version' crates/iconbase/Cargo.toml | cut -d'"' -f2)
           npm=$(node -p "require('./packages/iconbase/package.json').version")
           echo "crate=$crate npm=$npm"
           [ "$crate" = "$npm" ] || { echo "crate 与 npm 的版本不一样"; exit 1; }
+          if [ "${{ github.ref_name }}" != "" ] && [ "${{ github.ref_name }}" != "v$crate" ]; then
+            echo "标签 ${{ github.ref_name }} 与版本 $crate 对不上"; exit 1
+          fi
 
       # OIDC 可信发布要 npm ≥ 11.5.1 —— runner 自带的可能更老,不够就升
       - name: 核 npm 版本

@@ -7,12 +7,29 @@
 //
 //   const hits = await search('虚拟机');
 //   const svg  = await compose('badge', { icon: 'infra:server', rl: 'x2' });
-export { Release, RELEASE_BASE, untar } from './release.js';
-export { IconSource, httpTransport, type IconTransport, type IconSourceOptions } from './data/source.js';
+export {
+  Release,
+  RELEASE_BASE,
+  untar,
+  IconMissingError,
+  fnv1a,
+  keyOfUrl,
+  paxPathOf,
+  splitId,
+} from './release.js';
+export {
+  IconSource,
+  httpTransport,
+  utf8Bytes,
+  idToRelPath,
+  IconFetchError,
+  type IconTransport,
+  type IconSourceOptions,
+} from './data/source.js';
 export { parseExpr, compileExpr, hasOperator } from './engine/expr.js';
 export type { IconMeta, SearchHit } from './release.js';
 
-import { Release, RELEASE_BASE } from './release.js';
+import { Release, RELEASE_BASE, IconMissingError } from './release.js';
 import { IconSource } from './data/source.js';
 import { renderDraw, renderExpr, parseIconSvg } from './engine/index.js';
 import { hasOperator } from './engine/expr.js';
@@ -24,7 +41,7 @@ export interface IconbaseOptions {
   release?: string;
   /** 同时取几枚(默认 16) */
   concurrency?: number;
-  /** 取图缓存多少字节(默认 4 MB);0 = 不缓存 */
+  /** 取图缓存多少 **UTF-8 字节**(默认 4 MB);0 = 不缓存 */
   cacheBytes?: number;
 }
 
@@ -54,12 +71,17 @@ export class Iconbase {
   constructor(opts: IconbaseOptions = {}) {
     this.release = new Release(opts.release || RELEASE_BASE);
     this.source = new IconSource({
-      // 命令行的数据源是 release(解包后本地读)—— 取不到就是没有
+      // 命令行的数据源是 release(解包后本地读)
+      //
+      // ⚠️ 只有「release 里没有这一枚」才算没有(记成 null);
+      // 网络断了、服务器 500 那些**原样往上抛** —— 否则用户网络抖一下,
+      // 就会被告知「这枚图标不存在,去首页查 id:」⇒ 把人引到完全错误的方向。
       transport: async (id: string) => {
         try {
           return await this.release.icon(id);
-        } catch {
-          return null;
+        } catch (err) {
+          if (err instanceof IconMissingError) return null;
+          throw err;
         }
       },
       concurrency: opts.concurrency,
@@ -118,6 +140,9 @@ export class Iconbase {
     if (hasOperator(id)) return this.draw(id);
     const svg = await this.source.get(id);
     // 取不到就让它按老样子报错(Rust 那份也报同一个)⇒ 两边的输出仍然一致
+    //
+    // ⚠️ `source.get` 只在「这一枚没有」时返回 null;传输炸了的话
+    // 它已经把错抛上来了(`IconFetchError`)⇒ 这里不会执行到。
     if (!svg) return this.release.icon(id);
     return svg;
   }
@@ -149,9 +174,15 @@ export class Iconbase {
     // 一次取完(并发有上限)—— 串行地一枚一枚取,300 枚要 47 秒
     const got = await this.source.getMany(list);
     for (const id of list) {
-      const svg = got.get(id);
+      let svg = got.get(id);
       // 取不到 = 报错(跟以前一样,Rust 那份也是报错)⇒ 不要改成「跳过」
-      if (!svg) await this.release.icon(id);
+      //
+      // ⚠️ 这里**要把 release.icon 的返回值用起来**:以前写成
+      //   `if (!svg) await this.release.icon(id);` —— 那个 await 的结果被丢了,
+      //   `svg` 还是 null ⇒ 下一行 `Buffer.from(null)` 崩(TypeError)。
+      //   第一次取失败(网络抖)、重试成功时就会走到这里。
+      //   ⇒ 用它的返回值:取到了就是那一枚,取不到就让它把错抛出来。
+      if (!svg) svg = await this.release.icon(id);
       out[id] = `data:image/svg+xml;base64,${Buffer.from(svg as string, 'utf8').toString('base64')}`;
     }
     return out;

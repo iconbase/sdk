@@ -8,6 +8,7 @@
 //   let svg  = ib.get("infra:server")?;
 pub mod matching;
 pub mod release;
+pub mod safe;
 
 pub use matching::{hay_of, hydrate, match_query, norm, score_entry, term_icons, vocab_score};
 pub use matching::{Extra, Icon, MatchCtx};

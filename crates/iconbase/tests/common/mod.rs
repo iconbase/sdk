@@ -106,7 +106,14 @@ fn handle_one(
         Some(r) => r.clone(),
         None => (404, b"no such asset".to_vec(), Vec::new()),
     };
-    let mut head = format!("HTTP/1.1 {status} X\r\ncontent-length: {}\r\n", body.len());
+    // content-length 默认按正文长度 —— 但路由可以自己给一个(测「太大了」那道闸要用)
+    let has_len = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("content-length"));
+    let mut head = format!("HTTP/1.1 {status} X\r\n");
+    if !has_len {
+        head.push_str(&format!("content-length: {}\r\n", body.len()));
+    }
     for (k, v) in &headers {
         head.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -130,6 +137,49 @@ pub fn make_tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
         builder.append_data(&mut header, name, *body).unwrap();
     }
     let raw = builder.into_inner().unwrap();
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(&raw).unwrap();
+    enc.finish().unwrap()
+}
+
+/// 手工写一个 tar 头 —— 名字要**原样**写进去(`..`、绝对路径),
+/// tar crate 的 Builder 不肯干("paths in archives must not have `..`")。
+///
+/// 只写最要紧的几段:mode / uid / gid / size / mtime / typeflag / magic / prefix。
+pub fn raw_header(name: &str, size: usize, typeflag: u8) -> [u8; 512] {
+    let mut h = [0u8; 512];
+    let put = |h: &mut [u8; 512], off: usize, len: usize, s: &[u8]| {
+        let n = s.len().min(len);
+        h[off..off + n].copy_from_slice(&s[..n]);
+    };
+    put(&mut h, 0, 100, name.as_bytes());
+    put(&mut h, 100, 8, b"000644 \0");
+    put(&mut h, 108, 8, b"000000 \0");
+    put(&mut h, 116, 8, b"000000 \0");
+    put(&mut h, 124, 12, format!("{:011o} ", size).as_bytes());
+    put(&mut h, 136, 12, b"00000000000 ");
+    for b in h[148..156].iter_mut() {
+        *b = b' ';
+    }
+    h[156] = typeflag;
+    put(&mut h, 257, 6, b"ustar\0");
+    put(&mut h, 263, 2, b"00");
+    // 校验和
+    let sum: u32 = h.iter().map(|&b| b as u32).sum();
+    put(&mut h, 148, 8, format!("{:06o}\0 ", sum).as_bytes());
+    h
+}
+
+/// 手工造一个 tar.gz —— 名字原样写进去(`..`、绝对路径都能造)
+pub fn make_raw_tar_gz(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut raw: Vec<u8> = Vec::new();
+    for (name, body) in entries {
+        raw.extend_from_slice(&raw_header(name, body.len(), b'0'));
+        raw.extend_from_slice(body);
+        let pad = (512 - body.len() % 512) % 512;
+        raw.extend(std::iter::repeat_n(0u8, pad));
+    }
+    raw.extend(std::iter::repeat_n(0u8, 1024)); // 结尾的两个空块
     let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     enc.write_all(&raw).unwrap();
     enc.finish().unwrap()
@@ -182,8 +232,26 @@ pub fn cache_lock() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// 一个**干净的**缓存目录。
+///
+/// ⚠️ **必须清空** —— 这个目录是按 tag 命名的**固定**路径,上一次跑留下的
+/// 文件还在。缓存里的东西会跨跑存活:
+///   - `resolve.json`:基址 → 那一版的 key
+///   - `<key>/<资产名>`:下过的资产
+///
+/// 而测试的服务器是**随机端口** ⇒ 基址每次都不一样 ⇒ 缓存 key 也每次不一样
+/// —— 但端口**会重复**(操作系统把端口回收再用)。
+/// 端口一重复,`resolve.json` 里那条就命中了 ⇒ 资产从**上一次跑**的磁盘缓存里
+/// 读出来 ⇒ 服务器一次都没被访问 ⇒ 断言「只出网一次」就炸了。
+///
+/// (实测过一次:`cached_assets_do_not_hit_the_network` 偶发失败,
+///  `GET /index.json` 期望 1 次、实际 0 次 —— 因为文件已经在磁盘上了。)
+///
+/// ⇒ 所以每次给一个**空**的目录。
 pub fn tmp_cache(tag: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("iconbase-rs-test-{tag}"));
+    // 先删干净 —— 留着上一次跑的东西,断言就不准了
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }

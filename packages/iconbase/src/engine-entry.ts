@@ -47,3 +47,18 @@ export {
   termIcons,
   matchQuery,
 } from './engine/match.mjs';
+
+// 取图的那一层 —— 缓存、并发、去重都在这里
+//
+// 为什么它们也住在这个入口:`data/source.ts` **零依赖、纯策略**
+// (只用 URL 与 TextEncoder,没有 node 的东西)
+// ⇒ 浏览器与 Worker 直接引这个入口就够,**不用碰主入口**。
+//
+// 以前它们只从主入口(`@iconbase/cli`)导出 ⇒ Worker 要用它们就得引主入口
+// ⇒ 主入口带 release(读文件、下载、解包,全是 node 的东西)
+// ⇒ Worker 的 bundle 从 3.03 MB 涨到 3.13 MB,而且把 node 的东西拖进 Worker
+// 本身就不干净。
+//
+// ⚠️ **主入口继续导出它们** —— 别破坏已有的用法(两处都导)。
+export { IconSource, httpTransport, utf8Bytes, idToRelPath, IconFetchError } from './data/source.ts';
+export type { IconTransport, IconSourceOptions } from './data/source.ts';

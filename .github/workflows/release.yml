@@ -1,15 +1,19 @@
 name: release
 
-# sdk 发版 —— 打一个标签,三样东西一起发:
+# sdk 发版 —— 打一个标签,发两样东西:
 #   1. 二进制(下载即用,不用自己编 rust)
 #   2. crates.io 上的 crate( cargo install iconbase )
-#   3. npm 上的包( @iconbase/cli —— npm 上那个 iconbase 名字被近似名策略占了)
+#
+# npm 上的包( @iconbase/cli —— npm 上那个 iconbase 名字被近似名策略占了)
+# 走另一个工作流:publish-npm.yml(可信发布 / OIDC)。
+# 为什么分开:同一个标签,两个工作流抢着发同一个版本 ⇒ 谁先谁赢,
+# 另一个报 409,白跑一次还把日志弄脏。
 #
 # 为什么二进制也发:编一次要装 rust toolchain,脚本里的机器不一定有。
 #
 # 标签要对上版本: v0.1.0 → crate 0.1.0、npm 0.1.0。
-# crates.io 与 npm 的令牌在仓的 secrets 里配;没配就跳过那一步,
-# 其余照发 —— 一次发版不必三样都齐。
+# crates.io 的令牌在仓的 secrets 里配;没配就跳过那一步,
+# 其余照发 —— 一次发版不必两样都齐。
 on:
   push:
     tags: ["v*"]
@@ -104,23 +108,14 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
-  npm:
-    needs: check
-    runs-on: ubuntu-latest
-    env:
-      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          registry-url: https://registry.npmjs.org
-      - run: npm install
-      - name: 发 npm
-        if: env.HAS_NPM_TOKEN == 'true'
-        run: npm publish --workspace @iconbase/cli --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+  # npm 那一条**不在这里发** —— 走 publish-npm.yml(可信发布 / OIDC)。
+  #
+  # 为什么挪走:同一个标签,两个工作流抢着发同一个版本 ⇒ 谁先谁赢,
+  # 另一个报 409(Cannot publish over previously staged version),白跑一次还把日志弄脏。
+  # 而 OIDC 那条比长期令牌那条还好:不用在仓里存 NPM_TOKEN,
+  # npm 那边还会自动带上 provenance(来源证明)。
+  #
+  # 所以这里只留二进制与 crates.io。
 
   release:
     needs: [check, binaries]

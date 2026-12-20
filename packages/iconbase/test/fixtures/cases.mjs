@@ -131,8 +131,54 @@ export const CASES = [
   { name: 'param/像素', kind: 'icon', params: { icon: 'infra:server', px: '48' } },
   { name: 'param/画布宽', kind: 'icon-text', params: { icon: 'infra:server', text: 'x', d: '40' } },
 
+  // ---- 角标的中间那个(c=)与旧写法(pos=) ----
+  //
+  // 这两条以前**没被测过** —— 角标的四种角测了,中间那个与旧写法漏了。
+  // 审查方逐个验过它们确实产出不同的输出 ⇒ 改了引擎金标准不会响。
+  { name: 'draw/badge-中间角标', kind: 'badge', params: { icon: 'infra:server', c: '2' } },
+  { name: 'draw/badge-旧写法-pos', kind: 'badge', params: { icon: 'infra:server', pos: 'rl', text: '2' } },
+  { name: 'draw/badge-气泡', kind: 'badge', params: { icon: 'infra:server', rl: '2', style: 'bubble' } },
+
+  // ---- 配色那一档(style=bubble 之外的另一档) ----
+  { name: 'draw/badge-角标底色', kind: 'badge', params: { icon: 'infra:server', rl: '2', bg: '#ff0000' } },
+  { name: 'draw/badge-角标字色', kind: 'badge', params: { icon: 'infra:server', rl: '2', fg: '#00ff00' } },
+
+  // ---- 主色与长条那几个开关 ----
+  { name: 'param/主色', kind: 'badge', params: { icon: 'infra:server', rl: '2', accent: '#ff0000' } },
+  { name: 'param/副标题', kind: 'icon-text', params: { icon: 'infra:server', text: '标题', sub: '副标题' } },
+  { name: 'param/字色', kind: 'icon-text', params: { icon: 'infra:server', text: '标题', fg: '#00ff00' } },
+  { name: 'param/副标题色', kind: 'icon-text', params: { icon: 'infra:server', text: '标题', sub: '副标题', muted: '#0000ff' } },
+  { name: 'param/底色', kind: 'icon-text', params: { icon: 'infra:server', text: '标题', bg: '#eeeeee' } },
+
+  // ---- 竖排的叠加 ----
+  { name: 'draw/stack-竖排', kind: 'stack', params: { icons: 'infra:server,people:adult', layout: 'v' } },
+
+  // ---- 全部的风格(一共 16 档,含没有名字的那一档「原版」) ----
+  //
+  // 以前只测了 macaron 一档 ⇒ 别的档改了引擎金标准不会响。
+  // 这里一档一条 —— 十五个有名字的,加「原版」(palette 缺省)。
+  { name: 'style/原版', kind: 'icon', params: { icon: 'infra:server' } },
+  { name: 'style/macaron', kind: 'icon', params: { icon: 'infra:server', palette: 'macaron' } },
+  { name: 'style/morandi', kind: 'icon', params: { icon: 'infra:server', palette: 'morandi' } },
+  { name: 'style/nordic', kind: 'icon', params: { icon: 'infra:server', palette: 'nordic' } },
+  { name: 'style/wabi', kind: 'icon', params: { icon: 'infra:server', palette: 'wabi' } },
+  { name: 'style/memphis', kind: 'icon', params: { icon: 'infra:server', palette: 'memphis' } },
+  { name: 'style/neon', kind: 'icon', params: { icon: 'infra:server', palette: 'neon' } },
+  { name: 'style/neutral', kind: 'icon', params: { icon: 'infra:server', palette: 'neutral' } },
+  { name: 'style/earthy', kind: 'icon', params: { icon: 'infra:server', palette: 'earthy' } },
+  { name: 'style/corporate', kind: 'icon', params: { icon: 'infra:server', palette: 'corporate' } },
+  { name: 'style/jewel', kind: 'icon', params: { icon: 'infra:server', palette: 'jewel' } },
+  { name: 'style/frost', kind: 'icon', params: { icon: 'infra:server', palette: 'frost' } },
+  { name: 'style/sunset', kind: 'icon', params: { icon: 'infra:server', palette: 'sunset' } },
+  { name: 'style/forest', kind: 'icon', params: { icon: 'infra:server', palette: 'forest' } },
+  { name: 'style/dark', kind: 'icon', params: { icon: 'infra:server', palette: 'dark' } },
+  { name: 'style/line', kind: 'icon', params: { icon: 'infra:server', palette: 'line' } },
+
   // ---- 错的情形:输出得是错,不是空 ----
   { name: 'err/没有底图', expr: 'nosuch:icon' },
   { name: 'err/括号没闭', expr: 'tri:(infra:server)(people:adult' },
   { name: 'err/空表达式', expr: '' },
+  // 不认的风格 —— 错误消息后面要列出**全部**风格名
+  // (以前那个列表是空的:`Object.keys(Map)` 恒为 `[]`)
+  { name: 'err/不认的风格', expr: 'infra:server#(nosuchstyle)' },
 ];

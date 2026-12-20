@@ -4,6 +4,7 @@
 import { Iconbase } from './index.js';
 import { RELEASE_BASE } from './release.js';
 import { MESSAGES, detectLang, usageText } from './i18n.mjs';
+import { escapeTerminal } from './safe.ts';
 
 // '--' 之后都是位置参数(跟别处的命令行一个规矩)—— 搜以 '-' 开头的词时要用
 const argv = process.argv.slice(2);
@@ -61,17 +62,24 @@ try {
     console.log(SITE);
   } else if (cmd === 'index') {
     const idx = await ib.index();
-    for (const c of idx.cats || []) console.log(`${String(c.cat).padEnd(14)}${String(c.count).padStart(6)}`);
+    // 分类名是 release 给的 —— 控制字符要转义(ESC 序列能清屏、改标题、改剪贴板)
+    for (const c of idx.cats || []) {
+      console.log(`${escapeTerminal(String(c.cat)).padEnd(14)}${String(c.count).padStart(6)}`);
+    }
   } else if (cmd === 'search') {
     const q = rest[1];
     const hits = await ib.search(q, Number(flag('--limit', '20')));
     if (!hits.length) {
-      console.log(T.noMatch(q));
+      console.log(escapeTerminal(T.noMatch(q)));
     } else {
       for (const h of hits) {
         const sib = h.siblings.length ? `${T.sibling}${h.siblings.slice(0, 3).join(' ')}` : '';
         const name = lang === 'en' ? (h.descEn || h.zh || '') : (h.zh || h.descEn || '');
-        console.log(`${h.id.padEnd(34)} ${name.padEnd(14)}${h.concept ? ' [' + h.concept + ']' : ''}${sib}`);
+        // id / 名字 / 概念 / 兄弟都是 release 给的 —— 控制字符要转义
+        console.log(
+          `${escapeTerminal(h.id).padEnd(34)} ${escapeTerminal(name).padEnd(14)}` +
+            `${h.concept ? ' [' + escapeTerminal(h.concept) + ']' : ''}${escapeTerminal(sib)}`,
+        );
       }
       console.log(T.hits(hits.length));
     }
@@ -82,7 +90,7 @@ try {
     if (out) {
       const { writeFileSync } = await import('node:fs');
       writeFileSync(out, svg);
-      console.log(T.written(out));
+      console.log(escapeTerminal(T.written(out)));
     } else {
       // 原样输出 —— SVG 自带结尾换行,再补一个就重了(重定向到文件时要一字不差)
       process.stdout.write(svg);
@@ -111,16 +119,17 @@ try {
     if (out) {
       const { writeFileSync } = await import('node:fs');
       writeFileSync(out, svg);
-      console.log(T.written(out));
+      console.log(escapeTerminal(T.written(out)));
     } else {
       process.stdout.write(svg);
     }
   } else if (cmd === 'icons') {
     const ids = flag('--ids');
     if (!ids) throw new Error(T.needIds);
-    console.log(JSON.stringify(await ib.icons(ids), null, 2));
+    // data URI 里是 base64,不会带控制字符;但转义一下不吃亏
+    console.log(escapeTerminal(JSON.stringify(await ib.icons(ids), null, 2)));
   }
 } catch (err: any) {
-  console.error(String(err.message || err));
+  console.error(escapeTerminal(String(err.message || err)));
   process.exit(2);
 }

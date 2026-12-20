@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.6.1 — 2026-12-21
+
+The patches after two rounds of review — one on security, one on correctness.
+**Two of them were regressions that 0.6.0 itself introduced.**
+
+### Fixed
+
+- **tar path traversal ⇒ arbitrary path write (high severity)** — file names were written as-is,
+  `path.join` normalised `..` ⇒ writes landed outside the cache directory; all three name
+  sources (ustar / pax / GNU longname) were affected. Both the JS and the Rust side.
+  Now every entry is checked to resolve inside the target directory (`safe.ts` / `safe.rs`).
+- **Library icons were not sanitised** ⇒ `<script>` could reach the output verbatim.
+  Sanitising moved to the **shared layer** (every icon source goes through it).
+- **Two forms slipped past the sanitiser** — unquoted `href` and the `style` attribute
+  (in-page `url(#…)` is kept, so real gradients still work).
+- **A quadratic regex** ⇒ a 1.2 MB malformed icon could hang a composition for 53 seconds.
+  Replaced with a single-pass scan (compared against all 18019 real icons: 0 differences;
+  50000 `<defs>`: 2927 ms → 38 ms).
+- **Terminal escape injection** ⇒ control characters from the release reached stdout verbatim.
+- **No download/unpack limits** ⇒ caps added (64 MB down, 256 MB unpacked; the numbers are measured).
+- **`httpTransport` path traversal** ⇒ `..` in an id escaped the base prefix.
+- **`icons()` crashed with `Buffer.from(null)`** — triggered when the first fetch failed and the
+  retry succeeded (a regression introduced in 0.6.0).
+- **"The network died" reported as "this icon does not exist"** ⇒ users were told to go and look
+  it up (a regression introduced in 0.6.0).
+- **`getMany` did not preserve the input order**; and the test that claimed to check it was vacuous.
+- **Versioned ids** (`infra/v0:server`) built a static path with an extra `v0` segment.
+- **Concurrent fetches of one category downloaded and unpacked the same tarball N times.**
+- **`engine.d.ts` was missing `ComposedSpec.base`** ⇒ any TypeScript consumer failed to compile.
+  All seven mismatches between the hand-written declarations and the runtime are fixed, and the
+  build now **fails** if they ever drift apart again.
+- **`IconSource` and `httpTransport` are exported from `@iconbase/cli/engine` too** ⇒ the Worker and
+  the browser no longer have to pull the release code (Node-only) into the bundle.
+- **Release chain**: two workflows were racing to publish the same npm version (409) ⇒ one path
+  (OIDC) now; `publish-npm.yml` also checks that the tag matches the version.
+
+### Added
+
+- **The golden corpus grew from 49 to 77 cases** — `c=` centre badge · `pos=` · `style=bubble` ·
+  the other 15 palettes · `accent=` · `sub=` · `fg=` · `muted=` · `bg=` · `layout=v`.
+  Changing the engine in those places used to leave the golden corpus silent.
+
+### Verified
+
+- 145 SDK tests · 51 Rust tests · fmt / clippy
+- **77 golden cases** · **78 JS↔Rust parity cases, byte-identical**
+
+
 ## 0.6.0 — 2026-12-20
 
 ### Added

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{CommandFactory, Parser, Subcommand};
 
+use iconbase::safe::escape_terminal;
 use iconbase::Iconbase;
 
 const SITE: &str = "https://x-cmd.com/iconbase";
@@ -158,7 +159,7 @@ fn main() {
     let ib = Iconbase::with_base(cli.release.as_deref());
 
     if let Err(e) = run(&cli.cmd, &ib, &site, lang) {
-        eprintln!("{e}");
+        eprintln!("{}", escape_terminal(&e.to_string()));
         std::process::exit(2);
     }
 }
@@ -171,14 +172,15 @@ fn run(cmd: &Cmd, ib: &Iconbase, site: &str, lang: Lang) -> Result<(), iconbase:
         }
         Cmd::Index => {
             let idx = ib.index()?;
+            // 分类名是 release 给的 —— 控制字符要转义(ESC 序列能清屏、改标题、改剪贴板)
             for c in &idx.cats {
-                println!("{:<14}{:>6}", c.cat, c.count);
+                println!("{:<14}{:>6}", escape_terminal(&c.cat), c.count);
             }
         }
         Cmd::Search { query, limit } => {
             let hits = ib.search(query, *limit)?;
             if hits.is_empty() {
-                println!("{}", t_no_match(lang, query));
+                println!("{}", escape_terminal(&t_no_match(lang, query)));
             } else {
                 for h in &hits {
                     // 英文优先给英文名,中文优先给中文名
@@ -209,7 +211,14 @@ fn run(cmd: &Cmd, ib: &Iconbase, site: &str, lang: Lang) -> Result<(), iconbase:
                         let first: Vec<String> = h.siblings.iter().take(3).cloned().collect();
                         format!("{}{}", t_sibling(lang), first.join(" "))
                     };
-                    println!("{:<34} {:<14}{}{}", h.id, label, concept, sib);
+                    // id / 名字 / 概念 / 兄弟都是 release 给的 —— 控制字符要转义
+                    println!(
+                        "{:<34} {:<14}{}{}",
+                        escape_terminal(&h.id),
+                        escape_terminal(&label),
+                        escape_terminal(&concept),
+                        escape_terminal(&sib)
+                    );
                 }
                 println!("{}", t_hits(lang, hits.len()));
             }
@@ -219,7 +228,10 @@ fn run(cmd: &Cmd, ib: &Iconbase, site: &str, lang: Lang) -> Result<(), iconbase:
             match out {
                 Some(p) => {
                     std::fs::write(p, svg)?;
-                    println!("{}", t_written(lang, &p.display().to_string()));
+                    println!(
+                        "{}",
+                        escape_terminal(&t_written(lang, &p.display().to_string()))
+                    );
                 }
                 None => print!("{svg}"),
             }
@@ -234,7 +246,8 @@ fn run(cmd: &Cmd, ib: &Iconbase, site: &str, lang: Lang) -> Result<(), iconbase:
                 return Err(iconbase::Error::Missing(t_need_ids(lang).into()));
             }
             let map = ib.icons(&list)?;
-            println!("{}", serde_json::to_string_pretty(&map)?);
+            // data URI 里是 base64,不会带控制字符;但转义一下不吃亏
+            println!("{}", escape_terminal(&serde_json::to_string_pretty(&map)?));
         }
     }
     Ok(())

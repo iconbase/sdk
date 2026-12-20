@@ -302,6 +302,79 @@ function scaleOf(tf: string): number {
   return k || 1;
 }
 
+/**
+ * 剥掉「非渲染内容」:注释、`<defs>`、`<title>`、`<desc>`、`<clipPath>`、
+ * `<mask>`、`<pattern>`、`<marker>` —— 这些不画东西,量面积与量墨迹时都不算。
+ *
+ * 为什么不用一条正则:以前是
+ *   `<(defs|title|…)\b[\s\S]*?<\/\1>`  (带回溯的懒惰匹配)
+ * 那条正则在**开标签没有配对闭合**时,每个起点都往后扫到文末 ⇒ O(n²)。
+ * 畸形图标(几万个 `<defs>`)能让合成卡住近一分钟 —— 那是能被拿来打的。
+ *
+ * 现在改成**单遍扫描**:扫一遍,开标签进栈,闭标签配栈顶,配上的那一段整体丢掉。
+ * 时间 O(n),跟畸形与否无关。
+ *
+ * 配对规则跟原来的正则一致(同名开闭配一对;嵌套按栈配):
+ *   `<defs>…</defs>`       整段丢
+ *   `<defs>`(没有闭合)      留着(跟旧正则一样:旧正则匹配不到就不删)
+ */
+const NON_RENDER = new Set(['defs', 'title', 'desc', 'clippath', 'mask', 'pattern', 'marker']);
+
+/** 剥掉注释与非渲染内容 —— 单遍扫描,时间 O(n) */
+function stripNonRender(body: string): string {
+  // 先把注释去掉(注释里可能有 `<` 与 `>`,会干扰后面的扫描)
+  const noComment = body.replace(/<!--[\s\S]*?-->/g, '');
+  // 栈:每个元素是 { name, start } —— start 是它在原文里的位置
+  const stack: { name: string; start: number }[] = [];
+  // 要删掉的区间 [起, 止)
+  const cuts: [number, number][] = [];
+  const re = /<(\/?)([a-zA-Z][\w:-]*)([^>]*?)(\/?)>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(noComment)) !== null) {
+    const closing = m[1] === '/';
+    const name = m[2].toLowerCase();
+    if (!NON_RENDER.has(name)) continue;
+    if (!closing) {
+      // 开标签:记下它在原文里的位置(等会儿配上了就从那儿删起)
+      stack.push({ name, start: m.index });
+      continue;
+    }
+    // 闭标签:找栈里**最靠后**的同名开标签 —— 跟旧的那条正则一个配对方式
+    // (旧的正则是懒惰匹配:配到第一个同名闭标签就停 ⇒ 配对是「就近」的)
+    let at = -1;
+    for (let i = stack.length - 1; i >= 0; i--) {
+      if (stack[i].name === name) {
+        at = i;
+        break;
+      }
+    }
+    if (at < 0) continue; // 没有配对的开标签 —— 留着(跟旧正则一样)
+    // 这一段里的东西(栈里 at 之后压着的)一并丢掉
+    const start = stack[at].start;
+    stack.length = at;
+    cuts.push([start, re.lastIndex]);
+  }
+  if (!cuts.length) return noComment;
+  // 区间可能**套着**(`<defs>` 里套着一堆 `<clipPath>`)——
+  // 套着的要合并成一段,不然删了外层,里头的位置就偏了
+  cuts.sort((a, b) => a[0] - b[0]);
+  const merged: [number, number][] = [];
+  for (const c of cuts) {
+    const last = merged[merged.length - 1];
+    if (last && c[0] <= last[1]) {
+      if (c[1] > last[1]) last[1] = c[1]; // 套着的(或接着的)⇒ 并成一段
+    } else {
+      merged.push([c[0], c[1]]);
+    }
+  }
+  // 把区间倒着删 —— 免得前面的删了后面的位置就偏了
+  let out = noComment;
+  for (let i = merged.length - 1; i >= 0; i--) {
+    out = out.slice(0, merged[i][0]) + out.slice(merged[i][1]);
+  }
+  return out;
+}
+
 /** 每个颜色画了多少面积(填充按面积,描边按周长×线宽;transform 的缩放照算) */
 function colorAreas(body: string): Map<string, number> {
   const out = new Map<string, number>();
@@ -314,9 +387,7 @@ function colorAreas(body: string): Map<string, number> {
     const hex = hexOf(rgb);
     out.set(hex, (out.get(hex) || 0) + area);
   };
-  const b = body
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(defs|title|desc|clipPath|mask|pattern|marker)\b[\s\S]*?<\/\1>/gi, '');
+  const b = stripNonRender(body);
   const stack: { fill?: string; stroke?: string; sw: number; k: number }[] = [];
   let fill: string | undefined, stroke: string | undefined, sw = 1, k = 1;
   for (const m of b.matchAll(/<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g)) {
@@ -476,9 +547,7 @@ interface Ink { box: Box; pts: number[] }
 function inkOf(icon: IconSrc): Ink | null {
   // 非渲染内容(defs/标题/裁剪板)先剥掉;纯样式分组(<g fill=…>)不动坐标系,照扫;
   // 带 transform 的 g、shape 上的 transform、text/image/use —— 坐标系看不懂,退回整盒
-  const b = icon.body
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(defs|title|desc|clipPath|mask|pattern|marker)\b[\s\S]*?<\/\1>/gi, '');
+  const b = stripNonRender(icon.body);
   if (/<(text|image|use|foreignObject)\b/i.test(b)) return null;
   if (/<g\b[^>]*\btransform\b/i.test(b)) return null;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -632,7 +701,24 @@ function decodeDataUri(u: string): { mime: string; bytes: Uint8Array } {
 
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 
-/** 上传来的图标要消毒:脚本、外链、事件属性都不能留 —— 产物是别人会打开的文档 */
+/**
+ * 图标要消毒:脚本、外链、事件属性都不能留 —— 产物是别人会打开的文档。
+ *
+ * **所有图标源都要过这一层**:库里的 id、上传的 data URI、合成表达式 ——
+ * 消毒放在共用那一层,将来新增图标源也不会漏。(以前只在上传那条路上,
+ * 库里的图标原样进产物 ⇒ `<script>` 就在里头。)
+ *
+ * 挡掉的:
+ *   - 脚本类元素:`<script>` / `<foreignObject>` / `<iframe>` / `<object>` /
+ *     `<embed>` / `<audio>` / `<video>` / `<style>` / `<link>` / `<meta>`
+ *   - 事件属性:`onload=` / `onclick=` …(带引号与不带引号两种)
+ *   - 外链:`href` / `xlink:href` —— 只留页内的(`#` 开头);
+ *     **带引号与不带引号两种都要挡**(不带引号的 `href=https://…` 以前漏了)
+ *   - `style` 属性里的**外链** `url(...)` —— `style="background:url(https://evil.example/x)"`
+ *     会让产物去第三方拿东西。
+ *     注意:只挡 `url()` 里**不是页内锚点**的那些 —— 库里真图标用
+ *     `style="fill:url(#渐变)"` 引自己的渐变,整个属性剥掉会把图标画坏。
+ */
 function sanitizeIcon(body: string): string {
   return body
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -643,7 +729,13 @@ function sanitizeIcon(body: string): string {
     .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
     // href 只留页内的(#开头);外链与 data: 一律去掉,产物不能引外部资源
     .replace(/\s(?:xlink:)?href\s*=\s*"(?!#)[^"]*"/gi, '')
-    .replace(/\s(?:xlink:)?href\s*=\s*'(?!#)[^']*'/gi, '');
+    .replace(/\s(?:xlink:)?href\s*=\s*'(?!#)[^']*'/gi, '')
+    // 不带引号的 href —— `<image href=https://evil.example/x.png/>`
+    // (前面的正则要的是引号,不带引号的这一种以前漏了 ⇒ 产物会向第三方发请求)
+    // 引号开头的那种上面两条已经管过了,这里跳过(否则 `href="#r"` 会被误伤)
+    .replace(/\s(?:xlink:)?href\s*=\s*(?!#)(?!["'])[^\s>]+/gi, '')
+    // style 属性里的外链 url(...) —— 页内的 url(#渐变)留着(库里真图标在用)
+    .replace(/url\(\s*(['"]?)(?!#)[^)'"]*\1\s*\)/gi, 'url()');
 }
 
 /** data: URI → 一枚图标(SVG 走内容;位图走 <image>,自己拼的才带 data URI) */
@@ -1428,11 +1520,12 @@ export async function renderExpr(
   try {
     const node = parseExpr(expr);
     const isIcon = async (id: string): Promise<boolean> => {
-      try {
-        return !!(await getIcon(id));
-      } catch {
-        return false;
-      }
+      // ⚠️ 这里**不能**把错吞成「不是图标」。
+      // 「这一枚没有」(getIcon 回来是 null)与「取的时候炸了」(getIcon 抛错)
+      // 是两回事 —— 吞掉的话,网络抖一下就会被当成「这一枚不是图标」⇒
+      // 报「表达式里至少要有一枚图标」,把用户引到完全错误的方向。
+      // ⇒ 错照原样抛出去(ExprError 那一层会转成 DrawError)。
+      return !!(await getIcon(id));
     };
     ({ kind, params } = await compileExpr(node, isIcon));
   } catch (e) {
@@ -1487,12 +1580,20 @@ export async function renderDraw(kind: string, p: URLSearchParams, getIcon: GetI
     let st = style;
     if (own) {
       const ownSt = styleOf(own);
-      if (!ownSt) throw new DrawError(`不认的风格「${own}」—— 风格有:${Object.keys(STYLE_BY_ID).join(' / ')}`);
+      // ⚠️ `Object.keys(Map)` 恒为 `[]` ⇒ 这条消息后面永远是空的
+      // ⇒ 要用 `[...STYLE_BY_ID.keys()]`
+      // (第一档没有名字 —— 「原版」,不列出来,免得前面挂个空的)
+      const names = [...STYLE_BY_ID.keys()].filter(Boolean);
+      if (!ownSt) throw new DrawError(`不认的风格「${own}」—— 风格有:${names.join(' / ')}`);
       st = mergeStyle(ownSt, p);
     }
     const ic = await getIcon(bare);
-    if (!ic || !st) return ic;
-    const out = { ...ic, body: restyleBody(ic.body, st) };
+    if (!ic) return ic;
+    // 消毒放在**共用这一层** —— 库里的图标也要过,不然 `<script>` 原样进产物
+    // (库里的是干净的,消毒不改变现有输出 ✓)
+    const clean: IconSrc = { ...ic, body: sanitizeIcon(ic.body) };
+    if (!st) return clean;
+    const out = { ...clean, body: restyleBody(clean.body, st) };
     // 线稿那批的 currentColor 挂在**根标签**上(bootstrap / IconPark / SI)——
     // 正文的替换够不着它,根上的也要换成这一档的墨色
     // (不然一半以上的图标在风格切换下纹丝不动 ✗)

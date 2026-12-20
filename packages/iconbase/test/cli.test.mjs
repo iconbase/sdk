@@ -133,6 +133,19 @@ test('get:没有这枚图标就报错', async () => {
   });
 });
 
+test('get:服务器整个不在 —— 报的是「取不到」,不是「没有这一枚」', async () => {
+  // ⚠️ 「这一枚没有」与「取的时候炸了」是两回事 ——
+  // 用户网络抖一下,不该被告知这枚图标不存在。
+  const routes = await fixtureRelease(TMP);
+  const s = await serve(routes);
+  const base = s.base;
+  await s.close();
+  const r = await cli(['get', 'infra:server', '--release', base]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /取不到/);
+  assert.doesNotMatch(r.stderr, /release 里没有这枚图标/);
+});
+
 test('icons:data URI,按 id 排好', async () => {
   await withRelease(async (base) => {
     const r = await cli(['icons', '--ids', 'infra:server,aws:ec2', '--release', base]);
