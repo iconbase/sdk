@@ -16,8 +16,8 @@ name: publish-npm
 on:
   push:
     tags: ['v*']
-  release:
-    types: [published]
+  # 注意:**不要**再加 release 事件 —— 打标签已经会触发了,两个都发 ⇒ 第二个必定
+  # 报 409(Cannot publish over previously staged version),白跑一次还把日志弄脏。
   workflow_dispatch:
 
 jobs:
