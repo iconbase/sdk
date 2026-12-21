@@ -16,6 +16,8 @@ import zlib from 'node:zlib';
 
 const run = promisify(execFile);
 
+const FIXTURES = path.join(path.dirname(new URL(import.meta.url).pathname), 'fixtures');
+
 const TMP = await fs.mkdtemp(path.join(os.tmpdir(), 'iconbase-test-'));
 process.env.XDG_CACHE_HOME = TMP;
 process.env.ICONBASE_RELEASE = '';
@@ -437,6 +439,50 @@ test('isSafeKey:必须是单段的名字', () => {
   assert.equal(isSafeKey('a/b'), false);
   assert.equal(isSafeKey('a\\b'), false);
   assert.equal(isSafeKey(''), false);
+});
+
+// ---------------------------------------------------------------- 跨语言对拍
+//
+// isSafeKey 的规矩**只有一份**,JS 与 Rust 必须给同样的结论。
+//
+// ⚠️ 以前两边各写一套口径 ⇒ 同一批字符结论不同:
+//   - U+0085 / U+009B / U+009F:JS 的 `\s` 不认 ⇒ JS 放行;
+//     Rust 的 `char::is_control()` 认(C1 控制符)⇒ Rust 拒。
+//   - U+FEFF:JS 的 `\s` 认它(BOM)⇒ JS 拒;
+//     Rust 那边不认 ⇒ Rust 放行。
+// ⇒ 同一批输入,两边的 CLI 会对「这个 key 能不能用」给出相反的答案。
+//
+// ⇒ 现在两边都用 **Unicode 口径**(Rust 那边本来就是):
+//   `char::is_control()` = Unicode `Cc` 类;`char::is_whitespace()` = `White_Space` 属性。
+//
+// ⚠️ **用例只有一份** —— test/fixtures/safe-key-cases.json。
+// Rust 那边(crates/iconbase/tests/safe_key_parity.rs)读**同一个文件**
+// ⇒ 两边不可能走偏(各写一份就会走偏,那正是要修的毛病)。
+test('isSafeKey:与 Rust 对同一批字符给同样的结论', async () => {
+  const doc = JSON.parse(
+    await fs.readFile(path.join(FIXTURES, 'safe-key-cases.json'), 'utf8'),
+  );
+  assert.ok(doc.cases.length > 0, '用例文件是空的 —— 那这条测试等于没跑');
+  for (const c of doc.cases) {
+    assert.equal(
+      isSafeKey(c.s),
+      c.ok,
+      `isSafeKey(${JSON.stringify(c.s)}) = ${isSafeKey(c.s)},期望 ${c.ok} —— ${c.why}`,
+    );
+  }
+});
+
+test('isSafeKey:C1 控制符要拒 —— JS 与 Rust 一个口径', () => {
+  // 这一组以前两边结论不同(JS 放行、Rust 拒)⇒ 现在两边都拒
+  for (const cp of [0x85, 0x9b, 0x9f]) {
+    assert.equal(isSafeKey(`a${String.fromCodePoint(cp)}b`), false, `U+${cp.toString(16)} 要拒`);
+  }
+});
+
+test('isSafeKey:U+FEFF 按 Unicode 口径放行 —— JS 与 Rust 一个口径', () => {
+  // U+FEFF 既不是 Cc 也不是 White_Space ⇒ Rust 放行
+  // (JS 的 `\s` 以前把它拒了 ⇒ 两边结论不同)
+  assert.equal(isSafeKey('a﻿b'), true);
 });
 
 test('escapeTerminal:控制字符要转义 —— ESC 序列不能原样进终端', () => {

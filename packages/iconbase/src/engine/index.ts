@@ -737,8 +737,10 @@ function bytesToBin(bytes: Uint8Array): string {
  *   - 脚本类元素:`<script>` / `<foreignObject>` / `<iframe>` / `<object>` /
  *     `<embed>` / `<audio>` / `<video>` / `<style>` / `<link>` / `<meta>`
  *   - 事件属性:`onload=` / `onclick=` …(带引号与不带引号两种)
- *   - 外链:`href` / `xlink:href` —— 只留页内的(`#` 开头);
+ *   - 外链:`href` / `xlink:href` / `src` —— 只留页内的(`href`/`xlink:href` 以 `#` 开头);
  *     **带引号与不带引号两种都要挡**(不带引号的 `href=https://…` 以前漏了)
+ *   - SMIL 动画的 `values=` / `to=` / `from=` / `by=` —— 整个属性去掉
+ *     (理由见下面那段注释)
  *   - `style` 属性里的**外链** `url(...)` —— `style="background:url(https://evil.example/x)"`
  *     会让产物去第三方拿东西。
  *     注意:只挡 `url()` 里**不是页内锚点**的那些 —— 库里真图标用
@@ -762,14 +764,36 @@ function sanitizeIcon(body: string): string {
       // (前面的正则要的是引号,不带引号的这一种以前漏了 ⇒ 产物会向第三方发请求)
       // 引号开头的那种上面两条已经管过了,这里跳过(否则 `href="#r"` 会被误伤)
       .replace(/\s(?:xlink:)?href\s*=\s*(?!#)(?!["'])[^\s>]+/gi, '')
-      // `values=` 属性 —— 动画元素用它给属性「打时间线」:
-      //   <animate attributeName="href" values="javascript:alert(1)"/>
-      //   <animate xlink:href="#x" values="https://evil.example"/>
-      // 这两条**不是 href**,前面那几条正则都碰不到它们 ⇒ 外链从这儿走。
-      // 产物是别人会打开的文档 ⇒ 这条属性整个去掉(动画效果没了没关系)。
-      .replace(/\svalues\s*=\s*"[^"]*"/gi, '')
-      .replace(/\svalues\s*=\s*'[^']*'/gi, '')
-      .replace(/\svalues\s*=\s*[^\s>]+/gi, ''),
+      // `src=` —— `<image src="https://evil.example/track.png"/>`
+      //
+      // ⚠️ **为什么它跟 href 一样要整个去掉**:`src` 在 SVG 里是**取图**的意思
+      // (HTML 的 `<img src>`、SVG 的 `<image src>` 都认)⇒ 留着它,
+      // 别人拿产物当文档打开时就去第三方发了一次请求 ⇒ 产物里不该有外链。
+      //
+      // ⚠️ **不带引号的那种以前漏了** —— 跟 href 一样,三种写法都要挡。
+      // (页内锚点对 `src` 没有意义 ⇒ `src` 一律去掉,不留 `#` 开头的那种。)
+      .replace(/\ssrc\s*=\s*"[^"]*"/gi, '')
+      .replace(/\ssrc\s*=\s*'[^']*'/gi, '')
+      .replace(/\ssrc\s*=\s*[^\s>]+/gi, '')
+      // SMIL 动画的属性 —— 整个属性去掉(动画效果没了没关系):
+      //   values="…"  <animate attributeName="href" values="javascript:alert(1)"/>
+      //   to="…"      <set attributeName="href" to="https://evil.example/x"/>
+      //   from="…"    <animate attributeName="href" from="…"/>
+      //   by="…"      <animate attributeName="href" by="…"/>
+      //
+      // ⚠️ **为什么整个属性去掉,而不是只挑外链**:这些属性是**动画的时间线**
+      // (「把某个属性从 from 变到 to」)⇒ 外链只是它们能带的一种载荷。
+      // 留着属性就得逐个判断载荷 ⇒ 漏一个就是一个洞
+      // (`values` 已经漏过一次 —— 补上 `to`/`from`/`by` 是同一个洞的三条腿)。
+      // 而**图标是静态图** —— 动画对图标没有意义 ⇒ 整个去掉,规则也简单。
+      //
+      // ⚠️ **别误伤真图标**:全库 18,795 枚真图标里,这四个属性**一次都没出现过**
+      // (也没有 `<animate>` / `<set>` / `<image>` 元素)⇒ 去掉它们零代价。
+      //
+      // 载荷本身也可能**不带引号** ⇒ 三种写法都要挡。
+      .replace(/\s(?:values|to|from|by)\s*=\s*"[^"]*"/gi, '')
+      .replace(/\s(?:values|to|from|by)\s*=\s*'[^']*'/gi, '')
+      .replace(/\s(?:values|to|from|by)\s*=\s*[^\s>]+/gi, ''),
   );
 }
 
@@ -784,7 +808,14 @@ function sanitizeIcon(body: string): string {
  * ⇒ 手写扫描:找 `<!--` → 找它的 `-->` → 找不到就把**后面全删掉**
  * (没闭合的注释,浏览器当注释处理 —— 里面的东西全在注释里,一并去掉是对的)。
  *
- * 代价:输出与正则版**逐字节相同**(见 stripComments 的注释)。
+ * 代价(**说准一点,别说过头**):
+ *   - 在**已闭合**的输入上,输出与正则版 `/<!--[\s\S]*?-->/g` **逐字节相同**
+ *     (fuzz 20 万条已闭合输入:0 处不同)。
+ *   - 在**未闭合**的输入上**不一样**:正则版留下没闭合那段,新版整段删掉
+ *     (fuzz 20 万条任意输入:46514/200000 处不同,**全在未闭合的那些上**)。
+ *     ⇒ 新版**更严格,那是对的** —— XML 里没闭合的注释整段都是注释。
+ *
+ * 真图标上**新旧 0 差异**:全库 18,795 枚逐枚比对,一模一样。
  */
 function stripComments(s: string): string {
   let out = '';
@@ -823,6 +854,16 @@ function stripComments(s: string): string {
  *
  * ⚠️ **别误伤真图标**:库里 IconPark 的图标带 `style="fill:url(#clip0_…)"`
  * —— 页内的**要留**(那是它自己的渐变)。判据是 `#` 开头,其余都删。
+ *
+ * 代价(**说准一点,别说过头**):
+ *   - 在**已闭合**的输入上,输出与正则版**逐字节相同**
+ *     (fuzz 20 万条已闭合输入:0 处不同)。
+ *   - 在**未闭合**的输入上**不一样**:正则版留下没闭合那段,新版整段吃掉
+ *     (fuzz 20 万条任意输入:87014/200000 处不同 —— ⚠️ 那个数是审查方量的,
+ *     量多少取决于随机输入怎么拼;能复现的是「差异**全在未闭合的那些上**」)。
+ *     ⇒ 新版**更严格,那是对的** —— 载荷字符串不该原样留在产物里。
+ *
+ * 真图标上**新旧 0 差异**:全库 18,795 枚逐枚比对,一模一样。
  */
 function stripExternalUrls(s: string): string {
   const lower = s.toLowerCase();

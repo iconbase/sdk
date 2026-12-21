@@ -71,6 +71,135 @@ const badge = await draw('infra:server^2');        // compose — one expression
 const legacy = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // the old form
 ```
 
+### The engine entry — for browsers and Workers
+
+There are **two** JavaScript entry points, and they are not interchangeable.
+
+| Entry | What it is | Runs in |
+| --- | --- | --- |
+| `@iconbase/cli` | the whole library — **including `Release`** | Node only |
+| `@iconbase/cli/engine` | the rendering engine, **zero dependencies** | browser, Worker, Node |
+
+The main entry carries `Release`: it reads files, downloads tarballs, unpacks them. Those are
+**Node's** things — a browser cannot run them, and a Worker should not drag them in (the bundle
+grew by 100 KB when the Worker had to import the main entry). The engine entry is pure
+computation — it only needs `URLSearchParams` and `TextEncoder` — so browsers and Workers import
+`@iconbase/cli/engine` and never touch the main entry.
+
+The engine entry also carries the **fetch layer** (`IconSource`, `httpTransport`), the
+**expression parser** and the **sanitizer** — see below.
+
+```js
+import {
+  renderExpr,       // render a composition expression
+  parseIconSvg,     // parse an icon's SVG
+  baseIconsOf,      // which base icons does this id actually fetch?
+  sanitizeSvgBody,  // the shared sanitizer
+  IconSource,       // the fetch layer
+  httpTransport,    // …built on top of fetch
+} from '@iconbase/cli/engine';
+```
+
+### The fetch layer — `IconSource` and `httpTransport`
+
+Fetching icons is the same problem everywhere, so it is the same code everywhere: fetch several
+at once, never fetch the same one twice, and keep the cache inside a byte budget.
+
+The **transport** is injected — a browser talks to a CDN, a Worker to its own static assets, the
+command line to a release. The **policy** is shared: bounded concurrency (fetching 300 icons
+serially takes 47 s; 32 at a time takes 3 s), an LRU cache capped by **UTF-8 bytes**, and
+in-flight de-duplication (the same icon asked for three times at once is fetched once).
+
+> The browser side of the website (`webapp/compose-local.js`) still has its own copy and has
+> **not** been switched over yet — that work is in the service repository. The Worker side
+> already uses this layer.
+
+**In the browser:**
+
+```js
+import { IconSource, httpTransport } from '@iconbase/cli/engine';
+
+const source = new IconSource({
+  transport: httpTransport('https://cdn.example/iconbase', fetch),
+  concurrency: 8,
+  cacheBytes: 4 * 1024 * 1024,
+});
+
+const svg = await source.get('infra:server');        // null = no such icon
+const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map, in the order given
+```
+
+**In a Worker:**
+
+```js
+import { IconSource, httpTransport } from '@iconbase/cli/engine';
+
+export default {
+  async fetch(request, env) {
+    const source = new IconSource({
+      transport: httpTransport(env.ASSETS, fetch),
+      concurrency: 16,
+    });
+    const svg = await source.get('infra:server');
+    return new Response(svg ?? 'not found', { headers: { 'content-type': 'image/svg+xml' } });
+  },
+};
+```
+
+`httpTransport(base, fetchImpl)` maps an id to the static path `i/<category>/<concept>.svg`. Ids
+that are not well formed (`..`, empty segments, `?`, `#`, whitespace) are **refused** — they
+return `null` without a request, so a hostile id can never make the transport read something
+outside the base URL.
+
+Two details worth knowing:
+
+- **A `null` result means "no such icon".** A transport that *throws* is a **fetch failure** and
+  the error is re-thrown as `IconFetchError` (which carries the id). The two are not the same
+  thing, and the command line reports them differently.
+- **`utf8Bytes(text)`** is the UTF-8 byte count of a string. `text.length` is UTF-16 code units
+  — Chinese counts as 1 there but 3 bytes in UTF-8, so the cache would overshoot its budget
+  threefold. The budget is in bytes, so the accounting is in bytes.
+
+### `baseIconsOf` — how many icons does this id actually fetch?
+
+A composed id can pull in several base icons: `infra:server--aws:ec2` fetches two, and
+`square:(a)(b)(c)(d)` fetches four. The website has to know that **before** it fetches, so it
+can shorten the list of ids when a request would otherwise blow past the subrequest limit.
+
+```js
+import { baseIconsOf } from '@iconbase/cli/engine';
+
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2']
+baseIconsOf('tri:(a:b)(c:d)(e:f)');    // three base icons
+baseIconsOf('infra:server#(macaron)'); // ['infra:server'] — the style suffix is not a fetch
+```
+
+The result is de-duplicated, in first-seen order, and nested expressions are expanded
+recursively. **Do not write your own parser for this** — the expression grammar lives in one
+place, and the point of this function is to be that single place.
+
+### The sanitizer
+
+Everything an icon can reach goes through one sanitizer: library icons, uploaded data URIs and
+composed expressions alike. It removes script elements, event handlers, external references
+(`href`, `xlink:href`, `src`), external `url(...)` in `style`, and SMIL animation attributes
+(`values`, `to`, `from`, `by`) — a produced SVG must not reference anything outside itself.
+
+It is exported so that other code paths use **the same rules** rather than a second copy:
+
+```js
+import { sanitizeSvgBody, sanitizeDataUri } from '@iconbase/cli/engine';
+
+sanitizeSvgBody('<svg viewBox="0 0 24 24"><script>alert(1)</script><rect .../></svg>');
+// → '<svg viewBox="0 0 24 24"><rect .../></svg>'
+
+sanitizeDataUri(uploadedDataUri);
+// → the same URI, sanitized; null if it is not an image
+```
+
+`sanitizeDataUri` returns the URI **unchanged** when nothing had to be removed — a clean icon
+keeps its exact bytes.
+
 ### Composition is an expression
 
 One expression says how a composed icon comes out:

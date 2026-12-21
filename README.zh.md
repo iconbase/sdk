@@ -66,6 +66,128 @@ const badge = await draw('infra:server^2');        // 合成 —— 一段表达
 const legacy = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // 老写法
 ```
 
+### 引擎入口 —— 浏览器与 Worker 用这个
+
+JS 有**两个**入口,它们不是一回事:
+
+| 入口 | 是什么 | 跑在哪 |
+| --- | --- | --- |
+| `@iconbase/cli` | 整个库 —— **含 `Release`** | 只有 node |
+| `@iconbase/cli/engine` | 渲染引擎 —— **零依赖** | 浏览器、Worker、node |
+
+主入口里带着 `Release`:读文件、下 tar 包、解包 —— 那些是 **node 的东西**,浏览器跑不了,
+Worker 也不该把它拖进去(Worker 为了用它们引主入口,bundle 涨了 100 KB)。
+引擎入口是**纯计算**(只需要 `URLSearchParams` 与 `TextEncoder`)
+⇒ 浏览器与 Worker 引 `@iconbase/cli/engine`,不用碰主入口。
+
+引擎入口里还带着**取图的那一层**(`IconSource`、`httpTransport`)、**表达式解析**与
+**消毒** —— 见下。
+
+```js
+import {
+  renderExpr,       // 渲染一段合成表达式
+  parseIconSvg,     // 解析一枚图标的 SVG
+  baseIconsOf,      // 这个 id 到底要取哪几枚底图?
+  sanitizeSvgBody,  // 共用的那一层消毒
+  IconSource,       // 取图的那一层
+  httpTransport,    // ……架在 fetch 上面
+} from '@iconbase/cli/engine';
+```
+
+### 取图的那一层 —— `IconSource` 与 `httpTransport`
+
+取图这件事到处都一样,所以代码也只有一份:一次取几枚、同一枚不取两遍、缓存按字节封顶。
+
+**传输**是注入的 —— 浏览器走 CDN、Worker 走自己的静态资源、命令行走 release;
+**策略**是共用的:并发有上限(串行取 300 枚要 47 秒,并发 32 路只要 3 秒)、
+LRU 缓存按 **UTF-8 字节**封顶、in-flight 去重(同一枚同时要三次只取一次)。
+
+> ⚠️ **浏览器那份还没接上** —— 站点的 `webapp/compose-local.js` 现在还是自己写的一套
+> Map + fetch(没有字节预算、没有 in-flight 去重)。接过来是**站点的活**(service 仓),
+> 不是这个仓的活。Worker 那份**已经**用上这一层了。
+
+**浏览器里:**
+
+```js
+import { IconSource, httpTransport } from '@iconbase/cli/engine';
+
+const source = new IconSource({
+  transport: httpTransport('https://cdn.example/iconbase', fetch),
+  concurrency: 8,
+  cacheBytes: 4 * 1024 * 1024,
+});
+
+const svg = await source.get('infra:server');        // null = 没有这一枚
+const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map,按传入顺序
+```
+
+**Worker 里:**
+
+```js
+import { IconSource, httpTransport } from '@iconbase/cli/engine';
+
+export default {
+  async fetch(request, env) {
+    const source = new IconSource({
+      transport: httpTransport(env.ASSETS, fetch),
+      concurrency: 16,
+    });
+    const svg = await source.get('infra:server');
+    return new Response(svg ?? 'not found', { headers: { 'content-type': 'image/svg+xml' } });
+  },
+};
+```
+
+`httpTransport(base, fetchImpl)` 把 id 映到静态路径 `i/<分类>/<概念>.svg`。
+**不认的 id**(`..`、空段、`?`、`#`、空白)**一律不取** —— 直接给 null,不发请求
+⇒ 一个恶意的 id 也走不出那个基址。
+
+有两件事值得知道:
+
+- **给 null = 「没有这一枚」**;传输层**抛错**是「**取失败**」
+  ⇒ 抛成 `IconFetchError`(带着那个 id)。这两件事不一样,命令行的说法也不一样。
+- **`utf8Bytes(text)`** 是字符串的 UTF-8 字节数。`text.length` 是 UTF-16 码元数 ——
+  中文在那边算 1,在 UTF-8 里是 3 个字节 ⇒ 缓存会比预算多占三倍。
+  预算说的是字节,那账就得按字节算。
+
+### `baseIconsOf` —— 这个 id 到底要取几枚?
+
+一枚合成的 id 可能要拉好几枚底图:`infra:server--aws:ec2` 取两枚,
+`square:(a)(b)(c)(d)` 取四枚。站点得**在取之前**就知道这个
+⇒ 好在一个请求要撞上子请求上限之前就把 id 砍短、并把砍了多少说清楚。
+
+```js
+import { baseIconsOf } from '@iconbase/cli/engine';
+
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2']
+baseIconsOf('tri:(a:b)(c:d)(e:f)');    // 三枚底图
+baseIconsOf('infra:server#(macaron)'); // ['infra:server'] —— 风格后缀不算一次取图
+```
+
+结果是**去重之后**的,按第一次出现的次序;嵌套的表达式会递归展开。
+**别自己另写一套解析** —— 表达式的文法只有一份,这个函数就是那一份的出口。
+
+### 消毒
+
+图标能走到的每一条路都过**同一个**消毒:库里的图标、上传的 data URI、合成的表达式 ——
+脚本元素、事件属性、外链(`href` / `xlink:href` / `src`)、`style` 里的外链 `url(...)`、
+SMIL 动画属性(`values` / `to` / `from` / `by`)都要去掉
+⇒ 产物是别人会打开的文档,不能引任何外部资源。
+
+它**导出**出来,是为了让别的调用方用**同一套规则**,而不是另抄一份:
+
+```js
+import { sanitizeSvgBody, sanitizeDataUri } from '@iconbase/cli/engine';
+
+sanitizeSvgBody('<svg viewBox="0 0 24 24"><script>alert(1)</script><rect .../></svg>');
+// → '<svg viewBox="0 0 24 24"><rect .../></svg>'
+
+sanitizeDataUri(uploadedDataUri);
+// → 消毒过的同一个 URI;不是图片的话给 null
+```
+
+`sanitizeDataUri` 在**没东西要改**的时候把 URI **原样**给回 —— 干净的图标一个字节都不动。
+
 ### 合成是一段表达式
 
 一段表达式说清一枚合成图标怎么合出来:

@@ -82,6 +82,87 @@ test('xlink:href 的外链也要挡住', async () => {
   }
 });
 
+// ---------------------------------------------------------------- SMIL 动画
+//
+// ⚠️ **这一组是第 2 轮 review 查出来的** —— 以前消毒只挡了 `href` /
+// `xlink:href` / 不带引号的 href / `style` / `values=`,
+// **SMIL 的 `to=` / `from=` / `by=` 与 `src=` 整个漏了** ⇒ 载荷原样进产物。
+//
+// ⚠️ **今天在 Chrome 里不可直接利用**(审查方实测):
+//   `<set attributeName="href">` 不生效;
+//   `<image src=外链>` 在 img 与独立文档上下文里都没发请求。
+// 但 ① 违反代码自己的白名单规矩(外链一律去掉);
+//   ② 载荷字符串被**原样回显给外部 API 消费方**(/api/icons.json 与 /draw/);
+//   ③ 换个渲染端、或将来加了 CSP,就会活起来 ⇒ 该挡。
+//
+// ⇒ 修法:`to=` / `from=` / `by=` 跟 `values=` 一样**整条属性去掉**
+// (SMIL 动画对图标没有意义);`src=` 也加进外链过滤。
+
+test('SMIL 的 to= / from= / by= 要整个去掉 —— 外链从这儿走', async () => {
+  const cases = [
+    '<set attributeName="href" to="https://evil.example/x"/>',
+    '<animate attributeName="href" to="https://evil.example/x"/>',
+    '<animateTransform attributeName="href" to="https://evil.example/x"/>',
+    '<animateMotion attributeName="href" to="https://evil.example/x"/>',
+    '<animate attributeName="href" from="https://evil.example/x"/>',
+    '<animate attributeName="href" by="https://evil.example/x"/>',
+    '<set attributeName="href" to="javascript:alert(1)"/>',
+  ];
+  for (const frag of cases) {
+    const svg = await compose(`<svg viewBox="0 0 24 24">${frag}</svg>`);
+    assert.ok(!/evil\.example/.test(svg), `${frag} —— 产物不该有那个地址`);
+    assert.ok(!/javascript:/i.test(svg), `${frag} —— 产物不该有 javascript:`);
+    assert.ok(!/\s(?:to|from|by)\s*=/i.test(svg), `${frag} —— 那条属性不该留着`);
+  }
+});
+
+test('SMIL 的 to= / from= / by= 不带引号的写法也要挡', async () => {
+  const cases = [
+    '<set attributeName="href" to=https://evil.example/x/>',
+    '<animate attributeName="href" from=https://evil.example/x/>',
+    '<animate attributeName="href" by=https://evil.example/x/>',
+  ];
+  for (const frag of cases) {
+    const svg = await compose(`<svg viewBox="0 0 24 24">${frag}</svg>`);
+    assert.ok(!/evil\.example/.test(svg), `${frag} —— 产物不该有那个地址`);
+    assert.ok(!/\s(?:to|from|by)\s*=/i.test(svg), `${frag} —— 那条属性不该留着`);
+  }
+});
+
+test('image 的 src= 外链也要挡住 —— 产物不能引外部资源', async () => {
+  const cases = [
+    '<image src="https://evil.example/track.png" width="24" height="24"/>',
+    "<image src='https://evil.example/track.png' width='24' height='24'/>",
+    '<image src=https://evil.example/track.png width="24" height="24"/>',
+  ];
+  for (const frag of cases) {
+    const svg = await compose(`<svg viewBox="0 0 24 24">${frag}</svg>`);
+    assert.ok(!/evil\.example/.test(svg), `${frag} —— 产物不该有那个地址`);
+    assert.ok(!/\ssrc\s*=/i.test(svg), `${frag} —— src 属性不该留着`);
+  }
+});
+
+test('SMIL 的整条动画元素也不能留着载荷 —— sanitizeSvgBody 是同一套规则', async () => {
+  const { sanitizeSvgBody } = await import('../src/engine/index.ts');
+  const body =
+    '<set attributeName="href" to="https://evil.example/x"/>' +
+    '<animate attributeName="href" from="https://evil.example/y"/>' +
+    '<image src="https://evil.example/track.png"/>';
+  const clean = sanitizeSvgBody(body);
+  assert.ok(!/evil\.example/.test(clean), '消毒后的正文不该有那个地址');
+  assert.ok(!/\s(?:to|from|by|src)\s*=/i.test(clean), '那几条属性不该留着');
+});
+
+test('消毒是幂等的 —— 跑两遍结果一样', async () => {
+  const { sanitizeSvgBody } = await import('../src/engine/index.ts');
+  const body =
+    '<set attributeName="href" to="https://evil.example/x"/>' +
+    '<image src="https://evil.example/track.png"/>' +
+    '<rect x="1" y="1" width="20" height="20"/>';
+  const once = sanitizeSvgBody(body);
+  assert.equal(sanitizeSvgBody(once), once, '跑第二遍不该再变');
+});
+
 // ---------------------------------------------------------------- 不能误伤
 
 test('页内的 url(#渐变) 要留着 —— 库里真图标在用', async () => {

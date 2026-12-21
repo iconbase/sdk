@@ -98,6 +98,23 @@ pub fn safe_join(dir: &Path, name: &str) -> Option<PathBuf> {
 /// 写盘就跑到缓存根外面去了。
 ///
 /// 所以 key 必须是一个**单段**的名字:不含 `/`、不含 `..`、不是绝对路径。
+///
+/// ⚠️ **口径必须跟 JS 那边一样** —— 见 packages/iconbase/src/safe.ts 的
+/// `isSafeKey`。以前 JS 那边用 ASCII 口径(空格 + C0 控制符 + DEL)
+/// ⇒ **两边对同一批字符结论不同**。
+///
+/// U+0085 / U+009B / U+009F:JS 那边不认它们 ⇒ JS 放行;
+/// 这边 `is_control()` 认(C1 控制符)⇒ 拒。
+///
+/// U+FEFF:JS 那边把它当空白 ⇒ JS 拒;
+/// 这边既不是 `Cc` 也不是 `White_Space` ⇒ 放行。
+///
+/// ⇒ 两边现在都用 **Unicode 口径**:这边是 `char::is_control()`(Unicode `Cc` 类)
+/// 与 `char::is_whitespace()`(`White_Space` 属性);
+/// JS 那边照着改成 `\p{Cc}` 与 `\p{White_Space}`。
+///
+/// ⚠️ **用例只有一份** —— packages/iconbase/test/fixtures/safe-key-cases.json。
+/// 两边读**同一个文件**(见 tests/safe_key_parity.rs)⇒ 不会走偏。
 pub fn is_safe_key(key: &str) -> bool {
     if key.is_empty() || key == "." || key == ".." {
         return false;

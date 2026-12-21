@@ -18,6 +18,38 @@ const uri = await icons('infra:server'); // data URI, for embedding
 const badge = await draw('infra:server^2');        // compose — one expression
 ```
 
+### The engine entry — for browsers and Workers
+
+There are **two** JavaScript entry points:
+
+| Entry | What it is | Runs in |
+| --- | --- | --- |
+| `@iconbase/cli` | the whole library — **including `Release`** | Node only |
+| `@iconbase/cli/engine` | the rendering engine, **zero dependencies** | browser, Worker, Node |
+
+`Release` reads files, downloads tarballs and unpacks them — **Node's** things. The engine entry
+is pure computation, so browsers and Workers import `@iconbase/cli/engine` and never touch the
+main entry. It also carries the shared fetch layer (`IconSource`, `httpTransport`), the
+expression parser and the sanitizer:
+
+```js
+import { IconSource, httpTransport, baseIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
+
+const source = new IconSource({
+  transport: httpTransport('https://cdn.example/iconbase', fetch),
+  concurrency: 8,
+  cacheBytes: 4 * 1024 * 1024,
+});
+const svg = await source.get('infra:server');       // null = no such icon
+const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map, in the order given
+
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] — how many icons this id fetches
+sanitizeSvgBody(body);                 // the shared sanitizer — the same rules the engine uses
+```
+
+See the [SDK README](https://github.com/iconbase/sdk#the-engine-entry--for-browsers-and-workers)
+for the full picture.
+
 Command line:
 
 ```sh

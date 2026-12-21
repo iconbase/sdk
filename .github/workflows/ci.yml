@@ -30,6 +30,42 @@ jobs:
       - run: npm install
       - run: npm test
 
+  # lockfile 是不是跟 package.json 对得上
+  #
+  # ⚠️ **为什么要单独盯这个**:committed 的 lockfile 里记的版本曾经是 0.3.1,
+  # 而 packages/iconbase/package.json 已经是 0.6.2。
+  # `npm ci` **不报错** —— 它照着 lockfile 装,装完也不改它
+  # ⇒ 那个版本号就一直在那儿躺着,没人收到任何警告。
+  # ⇒ 在这儿钉一道:`npm ci` 之后 lockfile 要是变了,就是有人忘了同步它。
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: lockfile 跟 package.json 对得上吗
+        run: |
+          # npm ci 本身**不会**改 lockfile ⇒ 这一步的 diff 应该是空的。
+          # 要是这里有 diff,说明 committed 的 lockfile 跟 package.json 岔开了
+          # (版本号对不上之类)⇒ 跑一次 npm install 把它对上。
+          git diff --exit-code package-lock.json
+      - name: lockfile 里记的版本 == package.json 里的版本
+        run: |
+          want=$(node -p "require('./packages/iconbase/package.json').version")
+          got=$(node -p "require('./package-lock.json').packages['packages/iconbase'].version")
+          echo "package.json=$want lockfile=$got"
+          [ "$want" = "$got" ] || { echo "lockfile 里的版本跟 package.json 对不上"; exit 1; }
+      - name: 没有第二个 lockfile
+        run: |
+          # 工作区里**只有一个** lockfile(根上那个)。
+          # packages/iconbase/package-lock.json 是工作区改造前的遗留
+          # (记的还是旧名字 iconbase 与旧版本 0.1.0)⇒ 留着只会误导人。
+          if [ -f packages/iconbase/package-lock.json ]; then
+            echo "packages/iconbase/package-lock.json 不该存在(工作区的 lockfile 只有根上那个)"; exit 1
+          fi
+
   # 金标准 —— 引擎的输出钉成哈希;改了引擎就知道是哪一条变了
   golden:
     runs-on: ubuntu-latest

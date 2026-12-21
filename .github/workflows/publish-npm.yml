@@ -47,6 +47,25 @@ jobs:
             echo "标签 ${{ github.ref_name }} 与版本 $crate 对不上"; exit 1
           fi
 
+      # lockfile 也要对上 —— 发出去的东西是从 lockfile 装的
+      #
+      # ⚠️ **为什么在这儿也要查一遍**:committed 的 lockfile 里记的版本曾经是
+      # 0.3.1,而 package.json 已经是 0.6.2。
+      # `npm ci` **不报错**(它照着 lockfile 装,也不改它)⇒ 没人收到警告。
+      # ⇒ 在这儿钉一道:npm ci 之后 lockfile 变了,或者它记的版本 ≠ package.json
+      #   ⇒ 停下,别发。
+      - name: 核 lockfile
+        run: |
+          npm ci
+          git diff --exit-code package-lock.json
+          want=$(node -p "require('./packages/iconbase/package.json').version")
+          got=$(node -p "require('./package-lock.json').packages['packages/iconbase'].version")
+          echo "package.json=$want lockfile=$got"
+          [ "$want" = "$got" ] || { echo "lockfile 里的版本跟 package.json 对不上"; exit 1; }
+          if [ -f packages/iconbase/package-lock.json ]; then
+            echo "packages/iconbase/package-lock.json 不该存在(工作区的 lockfile 只有根上那个)"; exit 1
+          fi
+
       # OIDC 可信发布要 npm ≥ 11.5.1 —— runner 自带的可能更老,不够就升
       - name: 核 npm 版本
         run: |

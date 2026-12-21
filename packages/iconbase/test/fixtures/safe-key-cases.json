@@ -1,0 +1,181 @@
+{
+  "_说明": "isSafeKey 的对拍用例 —— JS 与 Rust 对**同一批**字符串必须给出同样的结论。规矩见 crates/iconbase/src/safe.rs 的 is_safe_key 与 packages/iconbase/src/safe.ts 的 isSafeKey(两边都用 Unicode 口径:char::is_control() || char::is_whitespace())。",
+  "_注意": "这一批是**跨语言**的:JS 那边读这个文件跑一遍,Rust 那边也读同一个文件跑一遍⇒ 两边不可能各写一份(各写一份就会走偏,正是要修的那个毛病)。",
+  "cases": [
+    {
+      "s": "v1",
+      "ok": true,
+      "why": "正常"
+    },
+    {
+      "s": "ce44e78d3d43",
+      "ok": true,
+      "why": "正常"
+    },
+    {
+      "s": "h-811c9dc5",
+      "ok": true,
+      "why": "正常"
+    },
+    {
+      "s": "latest",
+      "ok": true,
+      "why": "正常"
+    },
+    {
+      "s": "a.b_c-d",
+      "ok": true,
+      "why": "正常"
+    },
+    {
+      "s": "服务器",
+      "ok": true,
+      "why": "正常(非空白非控制)"
+    },
+    {
+      "s": "ab",
+      "ok": true,
+      "why": "U+200B ZERO WIDTH SPACE:两边都不是控制符也不是空白 ⇒ 放行"
+    },
+    {
+      "s": "",
+      "ok": false,
+      "why": "空"
+    },
+    {
+      "s": ".",
+      "ok": false,
+      "why": "当前目录"
+    },
+    {
+      "s": "..",
+      "ok": false,
+      "why": "上跳一级"
+    },
+    {
+      "s": "a/b",
+      "ok": false,
+      "why": "多段"
+    },
+    {
+      "s": "a\\b",
+      "ok": false,
+      "why": "多段(反斜杠)"
+    },
+    {
+      "s": "/abs",
+      "ok": false,
+      "why": "绝对路径"
+    },
+    {
+      "s": "C:\\win",
+      "ok": false,
+      "why": "盘符开头"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "含空格"
+    },
+    {
+      "s": "a\u0000b",
+      "ok": false,
+      "why": "C0 控制符 U+0000"
+    },
+    {
+      "s": "a\u0001b",
+      "ok": false,
+      "why": "C0 控制符 U+0001"
+    },
+    {
+      "s": "a\u001fb",
+      "ok": false,
+      "why": "C0 控制符 U+001F"
+    },
+    {
+      "s": "ab",
+      "ok": false,
+      "why": "C1 控制符 U+0085"
+    },
+    {
+      "s": "ab",
+      "ok": false,
+      "why": "C1 控制符 U+009B"
+    },
+    {
+      "s": "ab",
+      "ok": false,
+      "why": "C1 控制符 U+009F"
+    },
+    {
+      "s": "a\tb",
+      "ok": false,
+      "why": "Unicode 空白 U+0009"
+    },
+    {
+      "s": "a\nb",
+      "ok": false,
+      "why": "Unicode 空白 U+000A"
+    },
+    {
+      "s": "a\rb",
+      "ok": false,
+      "why": "Unicode 空白 U+000D"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+0020"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+00A0"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+1680"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+2000"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+2028"
+    },
+    {
+      "s": "a b",
+      "ok": false,
+      "why": "Unicode 空白 U+2029"
+    },
+    {
+      "s": "a　b",
+      "ok": false,
+      "why": "Unicode 空白 U+3000"
+    },
+    {
+      "s": "a﻿b",
+      "ok": true,
+      "why": "U+FEFF BOM:不是 Cc 也不是 White_Space ⇒ Unicode 口径放行"
+    },
+    {
+      "s": "a😀b",
+      "ok": true,
+      "why": "emoji"
+    },
+    {
+      "s": "a─b",
+      "ok": true,
+      "why": "制表类符号"
+    },
+    {
+      "s": "a️b",
+      "ok": true,
+      "why": "变体选择符"
+    }
+  ]
+}

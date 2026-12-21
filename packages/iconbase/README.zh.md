@@ -17,6 +17,36 @@ const uri = await icons('infra:server'); // data URI,给内嵌用
 const badge = await compose('badge', { icon: 'infra:server', rl: 'x2' }); // 合成
 ```
 
+### 引擎入口 —— 浏览器与 Worker 用这个
+
+JS 有**两个**入口:
+
+| 入口 | 是什么 | 跑在哪 |
+| --- | --- | --- |
+| `@iconbase/cli` | 整个库 —— **含 `Release`** | 只有 node |
+| `@iconbase/cli/engine` | 渲染引擎 —— **零依赖** | 浏览器、Worker、node |
+
+`Release` 读文件、下 tar 包、解包 —— 那些是 **node 的东西**。引擎入口是纯计算
+⇒ 浏览器与 Worker 引 `@iconbase/cli/engine`,不用碰主入口。
+它还带着共用的取图那层(`IconSource`、`httpTransport`)、表达式解析与消毒:
+
+```js
+import { IconSource, httpTransport, baseIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
+
+const source = new IconSource({
+  transport: httpTransport('https://cdn.example/iconbase', fetch),
+  concurrency: 8,
+  cacheBytes: 4 * 1024 * 1024,
+});
+const svg = await source.get('infra:server');       // null = 没有这一枚
+const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map,按传入顺序
+
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] —— 这个 id 要取几枚
+sanitizeSvgBody(body);                 // 共用的那一层消毒 —— 与引擎是同一套规则
+```
+
+完整说明在 [SDK 的 README](https://github.com/iconbase/sdk#%E5%BC%95%E6%93%8E%E5%85%A5%E5%8F%A3--%E6%B5%8F%E8%A7%88%E5%99%A8%E4%B8%8E-worker-%E7%94%A8%E8%BF%99%E4%B8%AA)里。
+
 命令行:
 
 ```sh

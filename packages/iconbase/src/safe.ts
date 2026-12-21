@@ -69,7 +69,25 @@ export function isSafeKey(key: string): boolean {
   if (path.isAbsolute(s)) return false;
   if (/^[a-zA-Z]:/.test(s)) return false;
   // 控制字符与空格也不该进目录名
-  if (/[\s\u0000-\u001f\u007f]/.test(s)) return false;
+  //
+  // ⚠️ **口径必须跟 Rust 那边一样** —— 见 crates/iconbase/src/safe.rs 的
+  // `is_safe_key`:那边用 `char::is_control() || char::is_whitespace()`。
+  // 以前 JS 这边用 `/[\s\u0000-\u001f\u007f]/` ⇒ **两边对同一批字符结论不同**:
+  //   - U+0085 / U+009B / U+009F:JS 的 `\s` 不认它们、`\u0000-\u001f` 也不含
+  //     ⇒ JS 放行;Rust 那边 `is_control()` 认(C1 控制符)⇒ Rust 拒。
+  //   - U+FEFF:JS 的 `\s` 认它(BOM)⇒ JS 拒;Rust 那边 `is_control()` 不认、
+  //     `is_whitespace()` 也不认 ⇒ Rust 放行。
+  // ⇒ 同一批输入,两边的 CLI 会对「这个 key 能不能用」给出相反的答案。
+  //
+  // ⇒ 两边都用 **Unicode 口径**:
+  //   - `\p{Cc}`           = Unicode 的 `Cc` 类(C0 + C1 控制符)
+  //     ⇒ 与 Rust 的 `char::is_control()` 一致(它查的就是 Cc 类)
+  //   - `\p{White_Space}`  = Unicode 的 `White_Space` 属性
+  //     ⇒ 与 Rust 的 `char::is_whitespace()` 一致(它查的就是那个属性)
+  // (两边都不是 ASCII 口径 —— U+00A0、U+2028、U+2029 这些也是空白。)
+  //
+  // ⚠️ Unicode 属性转义要 ES2018 的 `u` 标志 —— node 20+ 与现代浏览器都支持。
+  if (/[\p{Cc}\p{White_Space}]/u.test(s)) return false;
   return true;
 }
 
