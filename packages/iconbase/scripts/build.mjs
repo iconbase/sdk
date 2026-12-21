@@ -173,6 +173,8 @@ export declare function parseComposedId(id: string): ComposedSpec | null;
  * 预算被当成 0 枚 ⇒ 一个请求能发 1500 次子请求。
  */
 export declare function baseIconsOf(id: string): string[];
+export declare function drawnIconsOf(id: string): string[];
+export declare const STACK_ICONS_MAX: number;
 export declare function leafIconRefs(node: any): string[];
 /** 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则 */
 export declare function sanitizeSvgBody(body: string): string;
