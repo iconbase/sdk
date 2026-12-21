@@ -1265,6 +1265,70 @@ export function baseIconsOf(id: string): string[] {
 }
 
 /**
+ * 栈里的一项 → 它会取的那几枚 id。
+ *
+ * ⚠️ **一项可能是 `rl=@people:adult`**(角标里带图标)⇒ 那枚底图是 `@` 后面那个 id,
+ *   不是整串 `rl=@…`。
+ *   ⇒ 不拆开的话:预算里挂一个不存在的 id(取不到),真正的底图反而漏了。
+ */
+function stackItemIcons(one: string): string[] {
+  const t = one.trim();
+  if (!t) return [];
+  // `rl=@people:adult` ⇒ 底图就是 `@` 后面那个 id(角标里带图标)
+  const bare = /^([A-Za-z-]+)=@(.+)$/.exec(t);
+  if (bare) return [bare[2]];
+  // `infra:server?rl=@people:adult` ⇒ 底图是那个 id,`?` 后面是参数
+  const q = t.indexOf('?');
+  const head = q < 0 ? t : t.slice(0, q);
+  const out = [head];
+  if (q >= 0) {
+    const m = /^([A-Za-z-]+)=(.+)$/.exec(t.slice(q + 1));
+    if (m && m[2].startsWith('@')) out.push(m[2].slice(1));
+  }
+  return out;
+}
+
+/**
+ * 叠加型(stack)最多画几枚。
+ *
+ * ⚠️ **为什么提出来**:以前这个 5 是个字面量,写在 `stack()` 里
+ *   ⇒ 外面(站点)算取图预算时**不知道**这个数 ⇒ 只能靠猜
+ *   ⇒ 猜错的方向是「多算」⇒ 预算被虚报。
+ * ⇒ 提成常量 ⇒ 站点与引擎**用同一个数**。
+ */
+export const STACK_ICONS_MAX = 5;
+
+/**
+ * 引擎**实际**会去取哪几枚底图 —— 与 `baseIconsOf` 并排,语义不同。
+ *
+ * ⚠️ **与 `baseIconsOf` 的差别**:
+ *   - `baseIconsOf`:**语法上**提到了哪几枚(「这个 id 引用了谁」)
+ *   - `drawnIconsOf`:**引擎真的会取**哪几枚(「画这张图要花几次取图」)
+ *   ⇒ **取图预算该用后者** —— 前者会**虚报**(叠加型 29 枚 vs 实际只画 5 枚)。
+ *
+ * ⚠️ **为什么不改 `baseIconsOf` 的语义**:它是**对外的 API**
+ *   (CLI、文档站都在用)⇒ 改语义会影响别的调用方 ⇒ 新加一个更稳。
+ */
+export function drawnIconsOf(id: string): string[] {
+  const raw = baseIconsOf(id);
+  let spec: ComposedSpec | null = null;
+  try { spec = parseComposedId(String(id || '').trim()); } catch { return raw; }
+  if (!spec || spec.kind !== 'stack') return raw;
+  const icons = spec.params.get('icons');
+  if (!icons) return raw;
+  const list = icons.split(',').map((s) => s.trim()).filter(Boolean);
+  if (list.length <= STACK_ICONS_MAX) return raw;
+  // 引擎只画前 STACK_ICONS_MAX 枚 ⇒ 第 6 枚往后**不会取**
+  // ⚠️ 角标(`rl=@id`)那枚**会取** ⇒ 要留着
+  const keep = new Set<string>();
+  for (const one of list.slice(0, STACK_ICONS_MAX)) {
+    for (const id of stackItemIcons(one)) keep.add(id);
+  }
+  if (spec.base) keep.add(spec.base);
+  return raw.filter((b) => keep.has(b));
+}
+
+/**
  * 递归的那层 —— 带一个「见过」的集合防环。
  *
  * ⚠️ **为什么需要它**:`infra:cluster_5` 这种「合成过的 id」**整词长得像 id**
@@ -1295,7 +1359,11 @@ function baseIconsOf_(id: string, seen: Set<string>): string[] {
     if (icons) {
       for (const one of icons.split(',')) {
         const t = one.trim();
-        if (t) out.push(...baseIconsOf_(t, seen));
+        if (!t) continue;
+        // ⚠️ **一项可能是 `rl=@people:adult`**(角标里带图标)⇒ 那一项的**底图**
+        //   是 `@` 后面那个 id,不是整串 `rl=@…`
+        //   ⇒ 不拆开的话,预算里会挂一个不存在的 id(取不到),真正的底图反而漏了。
+        for (const id of stackItemIcons(t)) out.push(...baseIconsOf_(id, seen));
       }
     }
     // 框内那枚(`in=`)—— 引擎会取它
@@ -1990,7 +2058,7 @@ async function stack(p: URLSearchParams, getIcon: GetIcon): Promise<string> {
   const layout = p.get('layout') || 'h';
   const L = STACK_LAYOUTS[layout];
   if (!L) throw new DrawError(`layout 只认 ${Object.keys(STACK_LAYOUTS).join(' / ')},收到:${layout}`);
-  const raw = (p.get('icons') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5);
+  const raw = (p.get('icons') || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, STACK_ICONS_MAX);
   // h / v 的枚数不写死(表达式那边 2–5 枚);grid / tri 是特定的摆法,枚数得对上
   const free = layout === 'h' || layout === 'v';
   if (raw.length < 2 || (!free && raw.length !== L.n)) {

@@ -33,6 +33,8 @@ export {
   parseComposedId,
   // 「这个 id 要取哪几枚底图」—— 站点算取图预算要用(别在站点另写一套解析)
   baseIconsOf,
+  drawnIconsOf,
+  STACK_ICONS_MAX,
   leafIconRefs,
   // 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则
   sanitizeSvgBody,

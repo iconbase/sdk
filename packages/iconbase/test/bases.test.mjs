@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { baseIconsOf } = await import('../src/engine/index.ts');
+const { baseIconsOf, drawnIconsOf, STACK_ICONS_MAX } = await import('../src/engine/index.ts');
 
 test('库里的 id:它自己就是一枚底图', () => {
   assert.deepEqual(baseIconsOf('infra:server'), ['infra:server']);
@@ -130,4 +130,52 @@ test('baseIconsOf:合成过的 id(infra:cluster_5 这种)不会无限递归', ()
 test('baseIconsOf:带 ? 的合成 id 不会无限递归', () => {
   const bases = baseIconsOf('infra:disk-array?rl=x2');
   assert.deepEqual(bases, ['infra:disk-array']);
+});
+
+// ---------------------------------------------------------------- ⑦ 取图预算的口径
+//
+// `baseIconsOf` 答的是「**语法上**提到了哪几枚」,`drawnIconsOf` 答的是
+// 「**引擎真的会取**哪几枚」—— 叠加型(stack)两者不一样:
+// 引擎的 stack() 只画前 5 枚 ⇒ 第 6 枚往后**根本不会去取**。
+// ⇒ 站点算取图预算要用后者,否则**预算被虚报**。
+test('drawnIconsOf:叠加型只算引擎真会取的那几枚', () => {
+  const many = ['infra:server', 'infra:cpu', 'infra:disk-array', 'infra:container', 'infra:api',
+    'infra:browser', 'infra:cluster', 'infra:database', 'infra:desktop', 'infra:envelope'].join(',');
+  const id = `infra:server?kind=stack&icons=${many}`;
+  assert.equal(baseIconsOf(id).length, 10, '语法上提到了 10 枚');
+  const drawn = drawnIconsOf(id);
+  // 引擎画的是:栈里的前 5 枚(底座正好是第一枚 ⇒ 5 次取图)
+  assert.equal(drawn.length, 5, '引擎只会取前 5 枚');
+  assert.ok(drawn.includes('infra:server'), '第一枚要算');
+  assert.ok(drawn.includes('infra:api'), '第五枚要算');
+  assert.ok(!drawn.includes('infra:browser'), '第 6 枚不会取');
+});
+
+test('drawnIconsOf:不是叠加型时与 baseIconsOf 一样', () => {
+  for (const id of ['infra:server', 'infra:server--aws:ec2', 'tri:(infra:server)(people:adult)(common:atom)',
+    'infra:server?rl=x2', 'frame:whiteboard{hi}']) {
+    assert.deepEqual(drawnIconsOf(id), baseIconsOf(id), id);
+  }
+});
+
+test('drawnIconsOf:栈型里角标那枚也要算(引擎会取它)', () => {
+  // 角标要落在**前 5 项里** —— 引擎只画前 5 项,后面的压根不取
+  const id = 'infra:server?kind=stack&icons=infra:server,infra:cpu,infra:disk-array,infra:container,rl=@people:adult';
+  const drawn = drawnIconsOf(id);
+  assert.ok(drawn.includes('people:adult'), '角标那枚引擎会取');
+  assert.ok(!drawn.includes('rl=@people:adult'), '不该挂着整串参数');
+  assert.ok(!drawn.includes('infra:api'), '第 6 项不会取');
+});
+
+test('baseIconsOf:栈里的角标项要拆出真正的底图', () => {
+  // 以前整串 `rl=@people:adult` 被当成了一个 id ⇒ 预算里挂着一个取不到的 id,
+  // 真正的底图反而漏了
+  const id = 'infra:server?kind=stack&icons=infra:server,rl=@people:adult';
+  const bases = baseIconsOf(id);
+  assert.ok(bases.includes('people:adult'), '角标的底图要算进去');
+  assert.ok(!bases.includes('rl=@people:adult'), '不该挂着整串参数');
+});
+
+test('STACK_ICONS_MAX 与引擎画的一致', () => {
+  assert.equal(STACK_ICONS_MAX, 5);
 });
