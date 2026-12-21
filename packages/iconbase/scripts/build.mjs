@@ -176,6 +176,17 @@ export declare function baseIconsOf(id: string): string[];
 export declare function leafIconRefs(node: any): string[];
 /** 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则 */
 export declare function sanitizeSvgBody(body: string): string;
+/**
+ * 消毒**整份 SVG 文档** —— 根标签的属性 + 正文,一处不落。
+ *
+ * ⚠️ **为什么要有这一层**:只消毒正文的话,根标签上的事件属性(形如
+ * onload="…")与外链 href 会**原样留在产物里** ⇒ 对外的公开 API 回显它
+ * ⇒ 存储型 XSS。
+ *
+ * ⚠️ **形状不变**:根标签上留下来的属性逐字节保留
+ * (xmlns / viewBox / width / height / fill / stroke …)。
+ */
+export declare function sanitizeSvgDoc(text: string): string;
 /** data URI → 消毒过的 data URI;**不是图片的返回 null**(调用方该跳过它) */
 export declare function sanitizeDataUri(uri: string): string | null;
 export declare function parseId(id: string): any;
@@ -192,6 +203,8 @@ export interface IconSrc {
   body: string; w: number; h: number; vx: number; vy: number;
   inner?: { x: number; y: number; w: number; h: number };
   dark?: boolean; fill?: string; stroke?: string;
+  /** 根标签上的属性原文 —— 消毒那一层要够得着它 */
+  rootAttrs?: string;
 }
 export type GetIcon = (id: string) => Promise<IconSrc | null>;
 /**

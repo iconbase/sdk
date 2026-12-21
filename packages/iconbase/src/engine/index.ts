@@ -43,6 +43,19 @@ export interface IconSrc {
    *  剥掉根标签就等于把颜色丢了(合成出来是默认的黑) */
   fill?: string;
   stroke?: string;
+  /**
+   * 根标签上的**属性原文**(`<svg` 与 `>` 之间那一段)。
+   *
+   * ⚠️ **为什么要有这一份**:以前根标签上的属性在 `parseIconSvg` 里被**整个丢掉**
+   * ⇒ 消毒够不着它们 ⇒ `onload=` / `onfocus=` / `onclick=` 与外链 `href=`
+   * **从根标签上逃过去**(第 3 轮 review 查出来的那个洞)。
+   * ⇒ 消毒要覆盖根标签 ⇒ 属性得**带到消毒那一层**去。
+   *
+   * ⚠️ **形状不许变**:`xmlns` / `viewBox` / `width` / `height` / `fill` / `stroke`
+   * 一个字都不能动 —— currentColor 那套线稿图标靠 `fill`/`stroke` 取色,
+   * `viewBox` 是几何的根。
+   */
+  rootAttrs?: string;
 }
 
 /** 解析图标 SVG 文本;不是 SVG 返回 null */
@@ -53,6 +66,8 @@ export function parseIconSvg(text: string): IconSrc | null {
   const vb = root.match(/viewBox="([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)"/);
   const innerRaw = root.match(/data-inner="([-\d. ]+)"/)?.[1];
   const t = innerRaw?.trim().split(/\s+/).map(Number);
+  // 根标签上的属性原文 —— `<svg` 与 `>` 之间那一段(去掉两端的空白)
+  const rootAttrs = root.slice(4, root.lastIndexOf('>')).trim();
   return {
     body: m[1].trim(),
     w: vb ? +vb[3] : 24,
@@ -63,6 +78,7 @@ export function parseIconSvg(text: string): IconSrc | null {
     dark: /data-dark="1"/.test(root),
     fill: root.match(/\sfill="([^"]+)"/)?.[1],
     stroke: root.match(/\sstroke="([^"]+)"/)?.[1],
+    rootAttrs: rootAttrs || undefined,
   };
 }
 
@@ -798,6 +814,133 @@ function sanitizeIcon(body: string): string {
 }
 
 /**
+ * 根标签 `<svg …>` 上的**属性**消毒 —— 只动该动的,其余**逐字节保留**。
+ *
+ * ⚠️ **为什么要有这一层**(第 3 轮 review 查出来的洞):
+ *   `sanitizeIcon` 只消毒**正文** ⇒ 根标签上的 `onload=` / `onfocus=` /
+ *   `onclick=` 与外链 `href=` **原样进了产物** ⇒
+ *   站点的 `/api/icons.json`(对外的公开 API)把上传的 data URI 回显时,
+ *   根标签上的事件属性**原样回显给外部消费方** ⇒ 存储型 XSS。
+ *   (`/draw/` 那条路是安全的 —— 引擎只拿 body 重建 SVG,根标签整个丢掉。)
+ *
+ * ⚠️ **形状不许变** —— 这一层**只删属性**,不改任何保留下来的属性的写法:
+ *   `xmlns` / `xmlns:xlink` / `viewBox` / `width` / `height` / `fill` / `stroke`
+ *   / `class` / `role` / `aria-label` / `data-*` 一个字都不能动。
+ *   ⇒ currentColor 那套线稿图标(根标签上挂 `fill="currentColor"`)照样取到色,
+ *   `viewBox` 是几何的根,动了就画错。
+ *   (全库 18,795 枚真图标的根标签上就是这些属性 ⇒ 这层对真图标是零代价。)
+ *
+ * 删掉的属性 —— 与正文那套**同一份规矩**:
+ *   - 事件属性:`on*`(带引号与不带引号两种)
+ *   - 外链:`href` / `xlink:href` / `src` —— 只留页内的(`href`/`xlink:href` 以 `#` 开头);
+ *     `src` 一律去掉(它跟正文一样是「取图」的意思)
+ *   - SMIL 的 `values=` / `to=` / `from=` / `by=`
+ *   - `style` 属性里的**外链** `url(...)` —— 页内的 `url(#g)` **留着**
+ *
+ * ⚠️ **不用正则,手写扫描** —— 与 `stripComments` / `stripExternalUrls` 同一个理由:
+ *   在畸形输入上,正则那几条是二次方的(一个请求能烧掉整个 Worker 的 CPU 预算)。
+ *   这里扫的是**属性**(`名="值"` / `名='值'` / `名=值`),不是任意文本 ⇒
+ *   扫描器能线性走完。
+ */
+function sanitizeRootAttrs(attrs: string): string {
+  let out = '';
+  let i = 0;
+  const n = attrs.length;
+  while (i < n) {
+    // ---- 1. 属性之间的空白 ----
+    //
+    // ⚠️ **不能靠「找下一个空白」来定位属性名** —— 值里也有空白
+    // (`viewBox="0 0 24 24"` 里的空格)⇒ 那样会把值的中间当成属性的起点。
+    // ⇒ 一条一条地扫:先吃掉空白,再读名字,再读值。
+    let wsStart = i;
+    while (wsStart < n && /\s/.test(attrs[wsStart])) wsStart++;
+    if (wsStart >= n) { out += attrs.slice(i); break; }
+    const nameStart = wsStart;
+    // ---- 2. 属性名 ---- 到 `=` 或空白为止
+    let j = nameStart;
+    while (j < n && !/[\s=]/.test(attrs[j])) j++;
+    const name = attrs.slice(nameStart, j);
+    // ---- 3. `=` ----
+    let k = j;
+    while (k < n && /\s/.test(attrs[k])) k++;
+    if (k >= n || attrs[k] !== '=') {
+      // 没有 `=` 的 —— 那不是属性(畸形)⇒ 原样留着,继续扫
+      //
+      // ⚠️ **要往前走一步** —— 名字可能是空的(比如 `=value` 这种畸形)
+      // ⇒ 不走就原地打转(死循环)
+      const next = Math.max(j, nameStart + 1);
+      out += attrs.slice(i, next);
+      i = next;
+      continue;
+    }
+    // ---- 4. 值 ---- 三种写法:双引号 / 单引号 / 不带引号
+    const v = readAttrValue(attrs, k + 1);
+    if (isTaintedRootAttr(name, v.value)) {
+      // 删掉这条属性 —— 连它**前面的空白**一起去掉(免得留下双空格)
+      //
+      // ⚠️ 删掉的是「这条属性前面那一段空白」—— 空白本身留着无害,
+      //   但连着删更干净(不会留下 `xmlns="…"  viewBox="…"` 这种双空格)。
+      out += attrs.slice(i, nameStart);
+      i = v.end;
+      continue;
+    }
+    // 留下来的属性 —— **逐字节原样**(引号是双引号还是单引号都不动)
+    out += attrs.slice(i, v.end);
+    i = v.end;
+  }
+  // ⚠️ **尾巴上的空白去掉** —— 最后一条属性被删掉时,会留下
+  //   `viewBox="…"   ` 这种尾巴(拼回去就成了 `viewBox="…"   >`)
+  return out.replace(/[ \t]+$/, '');
+}
+
+/**
+ * 读一条属性的**值** —— 从 `=` 后面开始。
+ *
+ * @param start 值的起点(紧跟 `=` 与空白之后)
+ * @returns value 值的内容(引号里的);end 值结束的位置(不含)
+ */
+function readAttrValue(attrs: string, start: number): { value: string; end: number } {
+  const n = attrs.length;
+  let j = start;
+  while (j < n && /\s/.test(attrs[j])) j++;
+  if (j < n && (attrs[j] === '"' || attrs[j] === "'")) {
+    const q = attrs[j];
+    const close = attrs.indexOf(q, j + 1);
+    if (close < 0) {
+      // 没闭合 ⇒ 那个值一路到末尾(畸形)⇒ 当作不带引号处理
+      return { value: attrs.slice(j + 1), end: n };
+    }
+    return { value: attrs.slice(j + 1, close), end: close + 1 };
+  }
+  let end = j;
+  while (end < n && !/[\s>]/.test(attrs[end])) end++;
+  return { value: attrs.slice(j, end), end };
+}
+
+/**
+ * 根标签上这条属性**该不该删** —— 判据与正文那套**同一份规矩**。
+ *
+ * @param name  属性名(原样,未小写化 —— 事件属性不区分大小写,别的要)
+ * @param value 属性值(引号里的内容)
+ */
+function isTaintedRootAttr(name: string, value: string): boolean {
+  const lower = name.toLowerCase();
+  // 事件属性 —— `onload` / `onfocus` / `onclick` …(带引号与不带引号都算)
+  if (lower.startsWith('on')) return true;
+  // 外链 —— `href` / `xlink:href` / `src`
+  if (lower === 'href' || lower === 'xlink:href') {
+    // 页内的(`#` 开头)留着 —— 那是图标引自己的渐变/裁剪
+    return !value.trim().startsWith('#');
+  }
+  if (lower === 'src') return true; // `src` 一律去掉(跟正文一样)
+  // SMIL 动画的时间线属性 —— 整个去掉(理由见 sanitizeIcon 那段注释)
+  if (lower === 'values' || lower === 'to' || lower === 'from' || lower === 'by') return true;
+  // `style` 属性里的外链 url() —— 页内的 url(#g) 留着
+  if (lower === 'style' && stripExternalUrls(value) !== value) return true;
+  return false;
+}
+
+/**
  * 去掉 XML 注释 —— **手写扫描器,不用正则**。
  *
  * ⚠️ 为什么不用 `/<!--[\s\S]*?-->/g`:
@@ -924,6 +1067,61 @@ export function sanitizeSvgBody(body: string): string {
 }
 
 /**
+ * 消毒**整份 SVG 文档** —— 根标签的属性 + 正文,一处不落。
+ *
+ * ⚠️ **为什么要有这一层**(第 3 轮 review 查出来的洞):
+ *   `sanitizeSvgBody` 只管正文 ⇒ 根标签 `<svg onload="alert(1) …>` 上的
+ *   **事件属性**与**外链 href** 原样留在产物里 ⇒
+ *   站点的 `/api/icons.json` 回显上传的 data URI 时,那些属性**原样回显给
+ *   外部消费方** ⇒ 存储型 XSS。
+ *
+ * ⇒ 消毒要覆盖**根标签** ⇒ 这一层把根标签的属性也过一遍
+ *   (`sanitizeRootAttrs`),正文那一套照旧(`sanitizeIcon`)。
+ *
+ * ⚠️ **形状不许变**:根标签上保留下来的属性**逐字节保留**
+ *   (`xmlns` / `viewBox` / `width` / `height` / `fill` / `stroke` / `class` /
+ *   `role` / `aria-label` / `data-*` 一个字都不动)⇒ 真图标的输出不变。
+ *
+ * ⚠️ **正文那一层不动** —— 引擎产出的 SVG 里,根标签是**引擎自己写的**
+ *   (没有用户给的属性)⇒ 引擎那条路不需要这一层;需要它的是
+ *   **原样回显上传内容**的那条路(`/api/icons.json`)。
+ *
+ * @param text  整份 SVG 文档
+ */
+export function sanitizeSvgDoc(text: string): string {
+  // 根标签的开标签 —— 它的属性要过一遍
+  const open = text.match(/<svg\b[^>]*>/i);
+  if (!open || open.index === undefined) return sanitizeIcon(text); // 没有根标签 ⇒ 当正文处理
+  const tag = open[0];
+  const tagStart = open.index;
+  const tagEnd = tagStart + tag.length; // `>` 的后面 —— 正文的起点
+  const attrs = tag.slice(tag.match(/^<svg\b/i)![0].length, tag.lastIndexOf('>')).trim();
+  const cleanAttrs = sanitizeRootAttrs(attrs);
+  // 换掉根标签 —— 别的部分一个字不动
+  const newTag = `<svg${cleanAttrs ? ' ' + cleanAttrs : ''}>`;
+  // ⚠️ **位置要照着原文算** —— 换过的根标签长度不一样了
+  // (拿新标签的长度去原文里找 `>` ⇒ 会找到正文里某个元素的 `>`)
+  const head = text.slice(0, tagStart) + newTag;
+  const rest = text.slice(tagEnd);
+  const doc = head + rest;
+  // ⚠️ **正文也要过** —— 根标签干净不代表正文干净
+  // (脚本类元素 / 事件属性 / 外链都在正文里)
+  const src = parseIconSvg(doc);
+  if (!src) return doc; // 认不出的形状 ⇒ 至少根标签已经过了
+  const cleanBody = sanitizeIcon(src.body);
+  if (cleanBody === src.body) return doc;
+  // 把消毒后的正文放回**原样的根标签**里(外壳的其余部分一个字不动)
+  //
+  // ⚠️ **正文的位置** —— 起点是**根标签的 `>` 后面**(tagEnd),
+  //   终点是**最后**那个 `</svg>`(与 parseIconSvg 的贪婪匹配一致)
+  //   ⇒ 嵌套的 svg 也在正文里
+  const bodyStart = tagEnd + (newTag.length - tag.length);
+  const bodyEnd = doc.lastIndexOf('</svg>');
+  if (bodyEnd < bodyStart) return doc;
+  return doc.slice(0, bodyStart) + cleanBody + doc.slice(bodyEnd);
+}
+
+/**
  * 一个 data URI → 消毒过的 data URI(形状不变,内容换了)。
  *
  * SVG 的走一遍消毒;位图的**原样**(PNG 里的字节不是脚本,消毒不了也不必)。
@@ -938,6 +1136,14 @@ export function sanitizeSvgBody(body: string): string {
  *
  *   (引擎自己的那条路 `iconFromDataUri` 早就拒收非图片了 ——
  *   「上传的只认图片(SVG/PNG/JPEG…)」。这里是同一条规矩。)
+ *
+ * ⚠️ **消毒要覆盖根标签**(第 3 轮 review):以前这里只消毒正文,
+ *   把消毒后的正文**单独**发回去 ⇒ ① 根标签上的 `onload=` / `onfocus=` /
+ *   `onclick=` 与外链 `href=` **原样回显**给外部消费方(存储型 XSS);
+ *   ② 连根标签本身(`xmlns` / `viewBox` / `width` / `height`)都**丢了**
+ *   ⇒ 形状也变了。
+ *   ⇒ 现在消毒的是**整份文档**(`sanitizeSvgDoc`),根标签与正文一起过,
+ *   **形状不变**(干净的原样给回,脏的只改脏的那几处)。
  */
 export function sanitizeDataUri(uri: string): string | null {
   const m = uri.match(/^data:([^,]*),([\s\S]*)$/i);
@@ -956,18 +1162,19 @@ export function sanitizeDataUri(uri: string): string | null {
   } catch {
     return null; // 解不开 —— 不是能认的东西
   }
-  const src = parseIconSvg(utf8(bytes));
-  if (!src) return null; // 不是能认的 SVG
-  // ⚠️ 消毒只动**正文**;外壳(属性那些)原样保留 ⇒ 形状不变
-  const clean = sanitizeIcon(src.body);
-  if (clean === src.body) return uri; // 幂等:没变就原样给回
-  // 把消毒后的正文放回外壳里
+  const text = utf8(bytes);
+  // ⚠️ **不是 SVG 就别给回去** —— 空的、坏的内容,调用方该跳过它(而不是回显一段垃圾)
+  if (!parseIconSvg(text)) return null;
+  // 形状变了才重编码 —— 幂等:没变就原样给回
+  const clean = sanitizeSvgDoc(text);
+  if (clean === text) return uri;
+  // ⚠️ **形状不能变** ⇒ 重编码的是**整份文档**(根标签 + 正文),
+  //   不是只有正文(以前只发正文 ⇒ 根标签整个丢了)
   const head = uri.slice(0, uri.indexOf(',') + 1);
-  const body = clean;
   if (/;base64/i.test(meta)) {
-    return head + btoa(bytesToBin(new TextEncoder().encode(body)));
+    return head + btoa(bytesToBin(new TextEncoder().encode(clean)));
   }
-  return head + encodeURIComponent(body);
+  return head + encodeURIComponent(clean);
 }
 
 /** data: URI → 一枚图标(SVG 走内容;位图走 <image>,自己拼的才带 data URI) */

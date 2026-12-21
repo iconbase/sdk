@@ -36,6 +36,7 @@ export {
   leafIconRefs,
   // 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则
   sanitizeSvgBody,
+  sanitizeSvgDoc,
   sanitizeDataUri,
 } from './engine/index.js';
 export type { Expr, Leaf, IconSrc, GetIcon, Style, ThemeId, ComposedSpec } from './engine/index.js';
