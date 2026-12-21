@@ -256,13 +256,24 @@ export function httpTransport(
  *   - Rust 那边:`crates/iconbase/src/release.rs` 的 `split_id`
  * 改了这里就要看着那两处 —— 版本化的 id 少一层、多一层,取不到东西。
  *
- * 挡掉的:`..` 段、多余的 `/`、空白、控制字符。
+ * 挡掉的:`..` 段、多余的 `/`、空白、控制字符、**`?` 与 `#`**。
  * 规矩照 engine/expr.ts 里的 FORBIDDEN —— 那里已经挡了 `/` 与空白,
  * 这里是同一个思路:表达式/路径里不该有的东西,一样不许有。
+ *
+ * ⚠️ **`?` 与 `#` 为什么也要挡**:
+ * 那两个在 URL 里各有各的意思 —— `?` 后面是查询串,`#` 后面是片段。
+ * 拼地址时它们**不编码**(这里拼的是路径,不是 query)⇒
+ * `"a:b?ids=x"` 会变成 `/i/a/b?ids=x.svg` ⇒
+ * 实际请求的是 `/i/a/b`(查询串是 `ids=x.svg`)⇒ **取到的东西不是你要的那个**
+ * (少了 `.svg` 后缀,查询串也被改了)。
+ * 那不是穿越(主机不变)⇒ 但「我以为取的是 A,其实取的是 B」一样是 bug ⇒ 一律不认。
  */
 export function idToRelPath(id: string): string | null {
   const s = String(id || '');
   if (!s) return null;
+  // `?` 与 `#` —— 在 URL 里各有各的意思(查询串 / 片段)
+  // ⇒ 拼进路径会把「取哪一个」改掉 ⇒ 不认
+  if (/[?#]/.test(s)) return null;
   // 空白与控制字符 —— URL 里要编码,路径里也不该有
   if (/[\s\u0000-\u001f\u007f]/.test(s)) return null;
   // 原样的 id 里不许有 `..` 段(挡路径穿越)也不许有空段(挡 `a//b`)

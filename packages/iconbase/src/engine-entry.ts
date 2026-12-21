@@ -31,6 +31,12 @@ export {
   renderExpr,
   renderDraw,
   parseComposedId,
+  // 「这个 id 要取哪几枚底图」—— 站点算取图预算要用(别在站点另写一套解析)
+  baseIconsOf,
+  leafIconRefs,
+  // 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则
+  sanitizeSvgBody,
+  sanitizeDataUri,
 } from './engine/index.js';
 export type { Expr, Leaf, IconSrc, GetIcon, Style, ThemeId, ComposedSpec } from './engine/index.js';
 

@@ -165,6 +165,19 @@ export declare const KINDS: readonly string[];
 export declare function renderExpr(src: string, getIcon: GetIcon, p?: URLSearchParams): Promise<string>;
 export declare function renderDraw(kind: string, p: URLSearchParams, getIcon: GetIcon): Promise<string>;
 export declare function parseComposedId(id: string): ComposedSpec | null;
+/**
+ * 这个 id 真正会去取的那几枚**底图**。
+ *
+ * 站点(/api/icons.json)算取图预算要用它 —— 别在站点另写一套解析。
+ * 表达式式 id(a--b / tri:(a)(b)(c) / x^2)以前一个都算不出来 ⇒
+ * 预算被当成 0 枚 ⇒ 一个请求能发 1500 次子请求。
+ */
+export declare function baseIconsOf(id: string): string[];
+export declare function leafIconRefs(node: any): string[];
+/** 消毒那一层 —— 站点回显上传的 data URI 时要用同一套规则 */
+export declare function sanitizeSvgBody(body: string): string;
+/** data URI → 消毒过的 data URI;**不是图片的返回 null**(调用方该跳过它) */
+export declare function sanitizeDataUri(uri: string): string | null;
 export declare function parseId(id: string): any;
 export declare function hydrate(m: any): any;
 export declare function norm(s: string): string;

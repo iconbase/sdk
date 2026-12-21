@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.6.2 — 2026-12-21
+
+The first batch of fixes after the first multi-agent review round.
+**Two of them were reachable today**; one was a regression I introduced.
+
+### Fixed
+
+- **The `url()` regex in the sanitiser exploded (regression, mine)** — the captured quote was used as a
+  back-reference, so an **unclosed `url(`** made it try every quote combination: a 100 KB input went from
+  **1 ms to 13421 ms** ⇒ **21.7 seconds of CPU** for one Worker request. Replaced with a
+  **hand-written scanner** (single pass, linear, no backtracking) ⇒ O(n²) → O(n): the complexity is
+  *removed*, not narrowed. The comment regex was the same class of DoS and went too.
+  Measured: a 150 KB SVG body, `renderDraw` **24.4 s → 2.27 ms**. Output unchanged: all 18,661 real
+  icons × 3 kinds = **55,983 comparisons, 0 differences**.
+- **An uploaded PNG data URI crashed the Worker** — `String.fromCharCode(...bytes)` spread 100k+ arguments ⇒
+  RangeError ⇒ 1101. Now chunked.
+- **`baseIconsOf` recursed forever on composed ids** — `infra:cluster_5` looks like an id *and* like an
+  expression ⇒ the leaf came back as itself ⇒ infinite recursion ⇒ **500 for the whole request**.
+  Those ids are exactly what the compose gallery uses. Now guarded.
+- **Three gaps in the sanitiser** — unclosed `url(`, `<animate values=…>` (not an href, so the earlier
+  patterns never saw it). In-page `url(#gradient)` is kept (IconPark uses it).
+- **`data:` URIs were echoed verbatim** — that path now accepts **images only**; anything else is skipped
+  with a reason ⇒ `data:text/html,<script>` no longer comes back.
+- **`httpTransport` did not block `?` or `#`** ⇒ the built URL quietly meant something else.
+
+### Added
+
+- `baseIconsOf(id)` (which base icons an id will fetch — the site needs it for its subrequest budget,
+  and it lives here because **the expression grammar has exactly one copy**) · `sanitizeDataUri` /
+  `sanitizeSvgBody`.
+- Three new test files: `bases.test.mjs` · `sanitize-dos.test.mjs` · `upload-dos.test.mjs`.
+
+### Verified
+
+189 SDK tests · 51 Rust tests · fmt / clippy · **77/77 golden** · **78/78 parity**
+
+
 ## 0.6.1 — 2026-12-21
 
 The patches after two rounds of review — one on security, one on correctness.

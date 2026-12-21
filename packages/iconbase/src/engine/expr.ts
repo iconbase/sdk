@@ -351,6 +351,99 @@ export interface Compiled {
 export type IsIcon = (id: string) => boolean | Promise<boolean>;
 
 /**
+ * 树里那些**图标叶子** —— 表达式真正会去取图的那几枚。
+ *
+ * 为什么要有这个能力:调用方(站点 Worker)要算「这个 id 要取几枚底图」,
+ * 好在取图次数撞上限之前就把 id 砍短。**表达式式 id 是表达式式 id** ——
+ * `a--b` 取 2 枚、`tri:(a)(b)(c)` 取 3 枚、`square:(a)(b)(c)(d)` 取 4 枚。
+ *
+ * ⚠️ 以前调用方靠「id 里有没有 `?`」来猜 ⇒ 表达式式 id 一个都猜不着
+ * ⇒ 预算被当成 0 枚底图 ⇒ 一个请求能发 1500 次子请求(Cloudflare 的上限是
+ * Free 50 / Paid 10000 ⇒ 整个请求 1101)。
+ *
+ * ⇒ **这份能力住在引擎这边**(表达式只有一份语法)⇒ 调用方不再另写一套解析。
+ *
+ * 与 `compileExpr` 的差别:那个要**问库**(叶子是图标还是文字);
+ * 这个只问**语法** —— 「哪些叶子长得像图标 id」。
+ * 为什么可以只问语法:叶子要么是 `cat:concept` 这样的 id(取一枚底图),
+ * 要么是别的合成表达式(要取它自己的那些底图)——
+ * 后者递归下去就对了。文字叶子不取图,这里按「不像 id」排除。
+ *
+ * ⚠️ **别把「像 id」当成「是图标」**:一个词长得像 id 但库里没有,
+ * 引擎照样会去取一次(取不到才报错)⇒ 算预算时**宁可多算一枚**。
+ *
+ * ⚠️ **角的拆法与 `atomOf` 一致**:先试「整个词当图标」——
+ * 认得出就是图标(那么 `infra:server^2` 整词就是一枚底图,角标那部分不取图);
+ * 认不出才拆角标(那么 `infra:server^2` 的底图是 `infra:server`)。
+ * 两种情况下 `infra:server` 都会被取一次 ⇒ 预算一样。
+ * 角标的内容若**像 id**,引擎会去取它 ⇒ 也算一枚。
+ */
+export function leafIconRefs(node: Expr): string[] {
+  const out: string[] = [];
+  const walk = (n: Expr): void => {
+    switch (n.t) {
+      case 'group':
+        walk(n.e);
+        return;
+      case 'text':
+        return;
+      case 'atom':
+        for (const r of atomRefs(n.text)) out.push(r);
+        return;
+      case 'cornered':
+        walk(n.base);
+        for (const c of n.corners) {
+          if (!c.forced) for (const r of atomRefs(c.content)) out.push(r);
+        }
+        return;
+      case 'inside':
+        walk(n.outer);
+        walk(n.inner);
+        return;
+      case 'layout':
+        for (const it of n.items) walk(it);
+        return;
+      case 'box':
+        for (const it of n.items) walk(it.t === 'group' ? it.e : it);
+        return;
+    }
+  };
+  walk(node);
+  return out;
+}
+
+/**
+ * 一个词(原子的原文)里那些**会被取图**的引用。
+ *
+ * 照 `atomOf` 的次序来(但不问库):
+ *   1. 整词像个 id ⇒ 就是它(角标那部分不取图 —— 整词本身是一枚底图)
+ *   2. 否则拆角标 ⇒ 底图是 base,角标内容若像个 id 也是一枚
+ *   3. 否则是文字 —— 不取图
+ */
+function atomRefs(text: string): string[] {
+  const [bare, style] = splitStyle(text);
+  // 1) 整词当图标
+  if (looksLikeId(bare)) return [style ? `${bare}#(${style})` : bare];
+  // 2) 拆角标
+  const split = splitCorner(bare);
+  if (split) {
+    const out: string[] = [];
+    for (const r of atomRefs(split.base)) out.push(r);
+    // 角标的内容:`@` 开头的是图标(`cornerValue` 给图标加的记号)——
+    // 那种要去取一枚;不带 `@` 的按「像 id 就当图标」算(宁可多算一枚)
+    const c = split.content || '';
+    if (c.startsWith('@')) {
+      if (looksLikeId(c.slice(1))) out.push(c.slice(1));
+    } else if (looksLikeId(c)) {
+      out.push(c);
+    }
+    return out;
+  }
+  // 3) 文字 —— 不取图
+  return [];
+}
+
+/**
  * 一项归约成什么:图标(带一个引用)还是文字。
  *
  * 「引用」是 engine 取图标时用的那串东西 —— 普通 id,或者一段表达式

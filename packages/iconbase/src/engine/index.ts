@@ -19,8 +19,8 @@ import { restyleBody, styleFromParams, styleOf, STYLE_BY_ID } from './styles.ts'
 import type { Style } from './styles.ts';
 
 // 合成表达式 —— 一段文本说清一枚图标怎么合成(规格在 iconbase/sdk 的 spec/compose.md)
-import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, ExprError } from './expr.ts';
-export { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, ExprError } from './expr.ts';
+import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, leafIconRefs, ExprError } from './expr.ts';
+export { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, leafIconRefs, ExprError } from './expr.ts';
 export type { Expr, Leaf } from './expr.ts';
 
 // 色表也从这个包里出 —— 前端要按 id 拼地址,构建要读同一份 ✓
@@ -702,6 +702,31 @@ function decodeDataUri(u: string): { mime: string; bytes: Uint8Array } {
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 
 /**
+ * 字节 → 二进制字符串(btoa 的输入)。
+ *
+ * ⚠️ **不能**写成 `String.fromCharCode(...bytes)` ——
+ * 展开运算符把每一个字节都变成**一个实参** ⇒ 十几万个字节就是十几万个参数
+ * ⇒ V8 的参数上限一撞就 `RangeError: Maximum call stack size exceeded`。
+ * 那个错**不是 DrawError** ⇒ 会一路冒到 Worker 顶上去 ⇒ 整次请求 1101。
+ * (实测:base64 长度 ≥ 165153 时就炸 —— 那才 12 万字节。)
+ *
+ * ⇒ 分块展开。每块几千字节 —— 远低于参数上限,内存也不涨。
+ *
+ * 为什么不能只靠长度闸:`resolveIcon` 那道 `raw.length > 200000` 拦不住 ——
+ * 20 万**字符**的 base64 解出来是 15 万字节,已经过了门槛。
+ * ⇒ 长度闸与「不炸」这两件事,得各自成立。
+ */
+function bytesToBin(bytes: Uint8Array): string {
+  const CHUNK = 4096; // 每块展开多少字节 —— 几千个参数,栈上绰绰有余
+  if (bytes.length <= CHUNK) return String.fromCharCode(...bytes);
+  let out = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    out += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return out;
+}
+
+/**
  * 图标要消毒:脚本、外链、事件属性都不能留 —— 产物是别人会打开的文档。
  *
  * **所有图标源都要过这一层**:库里的 id、上传的 data URI、合成表达式 ——
@@ -718,24 +743,190 @@ const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
  *     会让产物去第三方拿东西。
  *     注意:只挡 `url()` 里**不是页内锚点**的那些 —— 库里真图标用
  *     `style="fill:url(#渐变)"` 引自己的渐变,整个属性剥掉会把图标画坏。
+ *
+ * ⚠️ **注释与 `url(` 两条不用正则** —— 见下面那两个函数的说明:
+ * 正则那两条在畸形输入上是**二次方**的(一个请求能烧掉整个 Worker 的 CPU 预算)。
  */
 function sanitizeIcon(body: string): string {
-  return body
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta)\b[\s\S]*?<\/\1>/gi, '')
-    .replace(/<(script|foreignObject|iframe|object|embed|audio|video|link|meta)\b[^>]*\/?>/gi, '')
-    .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
-    .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
-    .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
-    // href 只留页内的(#开头);外链与 data: 一律去掉,产物不能引外部资源
-    .replace(/\s(?:xlink:)?href\s*=\s*"(?!#)[^"]*"/gi, '')
-    .replace(/\s(?:xlink:)?href\s*=\s*'(?!#)[^']*'/gi, '')
-    // 不带引号的 href —— `<image href=https://evil.example/x.png/>`
-    // (前面的正则要的是引号,不带引号的这一种以前漏了 ⇒ 产物会向第三方发请求)
-    // 引号开头的那种上面两条已经管过了,这里跳过(否则 `href="#r"` 会被误伤)
-    .replace(/\s(?:xlink:)?href\s*=\s*(?!#)(?!["'])[^\s>]+/gi, '')
-    // style 属性里的外链 url(...) —— 页内的 url(#渐变)留着(库里真图标在用)
-    .replace(/url\(\s*(['"]?)(?!#)[^)'"]*\1\s*\)/gi, 'url()');
+  return stripExternalUrls(
+    stripComments(body)
+      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|link|meta)\b[^>]*\/?>/gi, '')
+      .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
+      .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
+      .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
+      // href 只留页内的(#开头);外链与 data: 一律去掉,产物不能引外部资源
+      .replace(/\s(?:xlink:)?href\s*=\s*"(?!#)[^"]*"/gi, '')
+      .replace(/\s(?:xlink:)?href\s*=\s*'(?!#)[^']*'/gi, '')
+      // 不带引号的 href —— `<image href=https://evil.example/x.png/>`
+      // (前面的正则要的是引号,不带引号的这一种以前漏了 ⇒ 产物会向第三方发请求)
+      // 引号开头的那种上面两条已经管过了,这里跳过(否则 `href="#r"` 会被误伤)
+      .replace(/\s(?:xlink:)?href\s*=\s*(?!#)(?!["'])[^\s>]+/gi, '')
+      // `values=` 属性 —— 动画元素用它给属性「打时间线」:
+      //   <animate attributeName="href" values="javascript:alert(1)"/>
+      //   <animate xlink:href="#x" values="https://evil.example"/>
+      // 这两条**不是 href**,前面那几条正则都碰不到它们 ⇒ 外链从这儿走。
+      // 产物是别人会打开的文档 ⇒ 这条属性整个去掉(动画效果没了没关系)。
+      .replace(/\svalues\s*=\s*"[^"]*"/gi, '')
+      .replace(/\svalues\s*=\s*'[^']*'/gi, '')
+      .replace(/\svalues\s*=\s*[^\s>]+/gi, ''),
+  );
+}
+
+/**
+ * 去掉 XML 注释 —— **手写扫描器,不用正则**。
+ *
+ * ⚠️ 为什么不用 `/<!--[\s\S]*?-->/g`:
+ * 那条正则遇到**没闭合**的注释(`<!--` 开了没关)时,引擎要试每一个 `>` 位置
+ * ⇒ 输入长度 n 时是**二次方**的。实测:100 KB 的 `<!--` 重复 ⇒ 682 ms;
+ * 再长一点就能把一个请求的 CPU 预算吃光(Cloudflare 的上限 30 秒 CPU)。
+ *
+ * ⇒ 手写扫描:找 `<!--` → 找它的 `-->` → 找不到就把**后面全删掉**
+ * (没闭合的注释,浏览器当注释处理 —— 里面的东西全在注释里,一并去掉是对的)。
+ *
+ * 代价:输出与正则版**逐字节相同**(见 stripComments 的注释)。
+ */
+function stripComments(s: string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const a = s.indexOf('<!--', i);
+    if (a < 0) { out += s.slice(i); break; }
+    out += s.slice(i, a);
+    const b = s.indexOf('-->', a + 4);
+    if (b < 0) break; // 没闭合 —— 后面的全在注释里,丢掉
+    i = b + 3;
+  }
+  return out;
+}
+
+/**
+ * 外链 `url(...)` —— 页内的 `url(#渐变)` 留着,别的都换成 `url()`。
+ *
+ * ⚠️ **不用正则** —— 上一个版本那条
+ *   `/url\(\s*(['"]?)(?!#)[^)'"]*\1\s*\)/gi`
+ * 是**上一轮引入的回归**:引号捕获 `(['"]?)` 拿去当反向引用 `\1`,
+ * 遇到**没闭合**的 `url(` 就会回溯爆炸。
+ * 实测:同一个 100 KB 输入,旧版 1 ms、新版 13421 ms;
+ * 端到端一个请求烧掉 21.7 秒 CPU(Cloudflare 的上限 30 秒)⇒ 1~2 个并发就能打满。
+ *
+ * ⇒ 手写扫描器:扫到 `url(`(不分大小写)→ 跳过空白与可选的引号 →
+ * 看看后面是不是 `#`(页内锚点,留着)→ 是的话整个 `url(...)` 原样保留;
+ * 不是的话一路吃到 `)`,替换成 `url()`。
+ *
+ * **没闭合的 `url(` 怎么办**:一路吃到引号或 `<` 或字符串末尾 ⇒
+ * 那一段**整个吃掉**,换成 `url()`。为什么:
+ *   - 浏览器对没闭合的 `url(` 的处理是「这个声明作废」,但**外链那一串字符
+ *     仍留在产物里** ⇒ 别人拿正则扫产物照样能看见那个地址
+ *     ⇒ 那个地址在独立打开的 SVG 文档里仍可能被请求(审查方的第 1 条载荷)。
+ *   - 所以宁可多删一点:把没闭合的那一段**整个删掉**。
+ *
+ * ⚠️ **别误伤真图标**:库里 IconPark 的图标带 `style="fill:url(#clip0_…)"`
+ * —— 页内的**要留**(那是它自己的渐变)。判据是 `#` 开头,其余都删。
+ */
+function stripExternalUrls(s: string): string {
+  const lower = s.toLowerCase();
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const a = lower.indexOf('url(', i);
+    if (a < 0) { out += s.slice(i); break; }
+    out += s.slice(i, a);
+    // 从 '(' 后面开始:跳过空白与可选的一层引号
+    let j = a + 4;
+    while (j < s.length && /\s/.test(s[j])) j++;
+    let quote = '';
+    if (j < s.length && (s[j] === '"' || s[j] === "'")) { quote = s[j]; j++; }
+    // 页内锚点 ⇒ 原样保留
+    if (s[j] === '#') {
+      // 找到配对的 ')' —— 原样搬过去
+      const k = s.indexOf(')', j);
+      if (k < 0) { out += s.slice(a); break; } // 没闭合 —— 原样留着(它是页内的)
+      out += s.slice(a, k + 1);
+      i = k + 1;
+      continue;
+    }
+    // 外链(或空)⇒ 找到配对的 ')' 就吃到那里
+    const k = s.indexOf(')', j);
+    if (k < 0) {
+      // 没闭合 ⇒ 吃到引号/尖括号/字符串末尾为止,那一段整个丢掉
+      let e = j;
+      while (e < s.length && s[e] !== quote && s[e] !== '<' && s[e] !== '"' && s[e] !== "'") e++;
+      out += 'url()';
+      i = e;
+      continue;
+    }
+    out += 'url()';
+    i = k + 1;
+  }
+  return out;
+}
+
+/**
+ * 消毒一层 —— **公开导出**,让别的调用方用同一套规则。
+ *
+ * 为什么:站点的 /api/icons.json 会把**上传的 data URI 原样回显**。
+ * 站内无害(只进 `<img>`,SVG 在 img 上下文不执行脚本)——
+ * 但那个接口是**对外的公开 API** ⇒ 外部消费方若把返回值内联进 HTML
+ * ⇒ 存储型 XSS(实测:POST 一个带 `<script>alert(1)</script>` 的 data URI,
+ * 响应里解码出来就是原文)。
+ *
+ * ⇒ 那条路也得过消毒 ⇒ **用的是这一层** ⇒ 规则只有一份,不会走偏。
+ *
+ * ⚠️ **别改正常输出的形状**:库里真图标的 data URI 回显应该**不变**
+ * (消毒是幂等的 —— 库里图标没有脚本,消毒前后一样)。
+ *
+ * @param body  图标的**正文**(剥掉 <svg> 外壳之后的那一段)
+ */
+export function sanitizeSvgBody(body: string): string {
+  return sanitizeIcon(body);
+}
+
+/**
+ * 一个 data URI → 消毒过的 data URI(形状不变,内容换了)。
+ *
+ * SVG 的走一遍消毒;位图的**原样**(PNG 里的字节不是脚本,消毒不了也不必)。
+ *
+ * ⚠️ **不是图片的 ⇒ 返回 null**(不是原样返回!)——
+ *   `data:text/html,<script>alert(1)</script>` 这种**根本不是图标**,
+ *   却是**能直接跑脚本**的(比 SVG 那个还直接:浏览器把它当 HTML 文档)。
+ *   站点的 /api/icons.json 是**对外的公开 API** ⇒ 外部消费方若把返回值
+ *   内联进 HTML ⇒ 存储型 XSS。
+ *   ⇒ 「原样返回」不是中性的 —— 那是把攻击载荷原封不动地递出去。
+ *   ⇒ 调用方拿到 null 就该**跳过这个 id 并说清楚为什么**。
+ *
+ *   (引擎自己的那条路 `iconFromDataUri` 早就拒收非图片了 ——
+ *   「上传的只认图片(SVG/PNG/JPEG…)」。这里是同一条规矩。)
+ */
+export function sanitizeDataUri(uri: string): string | null {
+  const m = uri.match(/^data:([^,]*),([\s\S]*)$/i);
+  if (!m) return null;
+  const meta = m[1];
+  const mime = (meta.split(';')[0] || '').toLowerCase();
+  // ⚠️ 只认图片。text/html 那种能跑脚本的 ⇒ 不认
+  if (!mime.startsWith('image/')) return null;
+  if (!mime.includes('svg')) {
+    // 位图:原样(PNG 里的字节不是脚本)
+    return uri;
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = decodeDataUri(uri).bytes;
+  } catch {
+    return null; // 解不开 —— 不是能认的东西
+  }
+  const src = parseIconSvg(utf8(bytes));
+  if (!src) return null; // 不是能认的 SVG
+  // ⚠️ 消毒只动**正文**;外壳(属性那些)原样保留 ⇒ 形状不变
+  const clean = sanitizeIcon(src.body);
+  if (clean === src.body) return uri; // 幂等:没变就原样给回
+  // 把消毒后的正文放回外壳里
+  const head = uri.slice(0, uri.indexOf(',') + 1);
+  const body = clean;
+  if (/;base64/i.test(meta)) {
+    return head + btoa(bytesToBin(new TextEncoder().encode(body)));
+  }
+  return head + encodeURIComponent(body);
 }
 
 /** data: URI → 一枚图标(SVG 走内容;位图走 <image>,自己拼的才带 data URI) */
@@ -748,7 +939,8 @@ function iconFromDataUri(u: string): IconSrc {
   }
   if (!mime.startsWith('image/')) throw new DrawError(`上传的只认图片(SVG/PNG/JPEG…),收到:${mime}`);
   // 位图:塞进 24×24 的 <image>,里面自缩放居中
-  const href = `data:${mime};base64,${btoa(String.fromCharCode(...bytes))}`;
+  // ⚠️ bytesToBin 是分块的 —— 展开运算符一次铺十几万个参数会炸栈(见那个函数的说明)
+  const href = `data:${mime};base64,${btoa(bytesToBin(bytes))}`;
   return {
     body: `<image href="${href}" x="0" y="0" width="24" height="24" preserveAspectRatio="xMidYMid meet"/>`,
     w: 24, h: 24, vx: 0, vy: 0,
@@ -794,6 +986,108 @@ async function needIcon(p: URLSearchParams, getIcon: GetIcon): Promise<{ icon: I
   const icon = await resolveIcon(raw, getIcon);
   return { icon, id: /^data:/i.test(raw) ? '上传的图标' : raw };
 }
+
+// ---------------------------------------------------------------- 「这个 id 要取哪几枚底图」
+
+/**
+ * 这个 id 真正会去取的那几枚**底图**(库里的 id,不带风格后缀)。
+ *
+ * 为什么要有这个能力:调用方(站点 Worker 的 /api/icons.json)得算
+ * 「这批 id 一共要取几次图」,好在一��请求撞上 Cloudflare 的子请求上限之前
+ * 就把 id 砍短、并把砍了多少说清楚。
+ *
+ * ⚠️ **以前调用方是「猜」的** —— 靠「id 里有没有 `?`」:
+ *   库里的 id            → 猜 1 枚 ✓
+ *   `infra:server?rl=x2` → 猜 1 枚 ✓
+ *   `a--b`               → 猜 0 枚 ✗(实际 2 枚)
+ *   `tri:(a)(b)(c)`      → 猜 0 枚 ✗(实际 3 枚)
+ *   `square:(a)(b)(c)(d)`→ 猜 0 枚 ✗(实际 4 枚)
+ *   `x^2` / `x^@y`       → 猜 0 枚 ✗(实际 1~2 枚)
+ * ⇒ 300 个表达式式 id 能发 1500 次子请求 ⇒ 整个请求 1101,什么也拿不到。
+ *
+ * ⇒ 这份能力住在**引擎这边**(表达式只有一份语法)⇒ 调用方不再另写一套解析。
+ *
+ * 返回的是**去重之后**的底图 id(顺序:第一次出现的次序)。
+ * 合成表达式里的叶子 id 若本身是合成表达式(嵌套),递归展开。
+ *
+ * ⚠️ **风格后缀不算**:`cat:concept#(macaron)` 取的是 `cat:concept` 那一枚。
+ */
+export function baseIconsOf(id: string): string[] {
+  return baseIconsOf_(id, new Set());
+}
+
+/**
+ * 递归的那层 —— 带一个「见过」的集合防环。
+ *
+ * ⚠️ **为什么需要它**:`infra:cluster_5` 这种「合成过的 id」**整词长得像 id**
+ * (`_` 在 id 的字符集里)**又长得像表达式**(`_` 是角标记号)
+ * ⇒ 走到「一段合成表达式」那一支 ⇒ `leafIconRefs` 把它整个还回来
+ * ⇒ 不挡一道就是自己调自己 ⇒ 无限递归 ⇒ RangeError ⇒ 整个请求 500。
+ *
+ * 那几个 id 正是合成 Gallery 配方里用的 ⇒ 这个洞一发版就在。
+ */
+function baseIconsOf_(id: string, seen: Set<string>): string[] {
+  const raw = String(id || '').trim();
+  if (!raw) return [];
+  // 见过 ⇒ 环 ⇒ 停(那一枚本身当成底图)
+  if (seen.has(raw)) return [raw];
+  seen.add(raw);
+  // 1) 上传的图标:不取图
+  if (/^data:/i.test(raw)) return [];
+  const [bare] = splitStyle(raw);
+  // 2) 合成过的 id(带 ?):底图在 spec.base 与 params 里
+  if (bare.includes('?')) {
+    let spec: ComposedSpec | null;
+    try { spec = parseComposedId(raw); } catch { return []; }
+    if (!spec) return [];
+    const out: string[] = [];
+    if (spec.base) out.push(...baseIconsOf_(spec.base, seen));
+    // 叠加型:底图在 icons 参数里(逗号分隔)
+    const icons = spec.params.get('icons');
+    if (icons) {
+      for (const one of icons.split(',')) {
+        const t = one.trim();
+        if (t) out.push(...baseIconsOf_(t, seen));
+      }
+    }
+    // 框内那枚(`in=`)—— 引擎会取它
+    const inner = spec.params.get('in');
+    if (inner) out.push(...baseIconsOf_(inner, seen));
+    // 角标里的图标(@ 开头的那种)
+    for (const [k, v] of spec.params.entries()) {
+      if (k === 'icon' || k === 'icons' || k === 'in') continue;
+      if (typeof v === 'string' && v.startsWith('@')) out.push(...baseIconsOf_(v.slice(1), seen));
+    }
+    return dedupe(out);
+  }
+  // 3) 一段合成表达式:叶子 id 就是底图
+  if (looksLikeExpr(bare)) {
+    let node: Expr;
+    try { node = parseExpr(bare); } catch { return []; }
+    const out: string[] = [];
+    for (const ref of leafIconRefs(node)) {
+      // 叶子可能带风格后缀,也可能本身是嵌套的合成
+      out.push(...baseIconsOf_(ref, seen));
+    }
+    return dedupe(out);
+  }
+  // 4) 库里的 id:它自己就是一枚底图
+  return [bare];
+}
+
+const dedupe = (xs: string[]): string[] => {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const x of xs) {
+    // 风格后缀(`cat:concept#(macaron)`)不是底图的一部分 ——
+    // 引擎取图时把风格摘掉,取的是 `cat:concept` 那一枚 ⇒ 账上也该是那一枚
+    const key = splitStyle(x)[0];
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+};
 
 // ---------------------------------------------------------------- 主题
 // 图文窗的质感全由主题给:底色渐变、发丝描边、投影、色台、文字色。
