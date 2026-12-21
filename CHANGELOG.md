@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.6.5 — 2026-12-21
+
+Aligning the **budget** semantics: the outside needs to know which base icons the engine
+will really fetch.
+
+### Added
+
+- **`drawnIconsOf(id)`** — "which base icons will the engine **actually** fetch".
+  It sits next to `baseIconsOf`, with a different meaning:
+  - `baseIconsOf`: which icons the id **mentions syntactically**
+  - `drawnIconsOf`: which icons the engine **really fetches**
+  ⇒ **The fetch budget wants the latter** — the former **over-reports**
+  (29 mentioned vs 5 actually painted for a stack).
+  ⇒ `baseIconsOf`'s meaning is unchanged: it is a public API (the CLI and the docs use it).
+- **`STACK_ICONS_MAX`** — the 5 used to be a literal inside `stack()` ⇒ now an exported
+  constant, so the site and the engine use the same number.
+
+### Fixed
+
+- **A stack entry of `rl=@people:adult`** (a badge carrying an icon) was taken as one whole id
+  ⇒ the budget listed an id that cannot be fetched and missed the real base icon ⇒ the `@`
+  suffix is now unwrapped.
+
+### Verified
+
+230 SDK tests · 51 Rust tests · **77/77 golden** · **78/78 parity**
+
+
 ## 0.6.4 — 2026-12-21
 
 The SDK side of the third review round.
