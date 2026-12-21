@@ -59,6 +59,16 @@ export const CORNER_POS: Record<string, string> = {
 };
 
 /**
+ * 叠加型(`--` / `||`)最多排几枚。
+ *
+ * ⚠️ **为什么住在表达式这边**:上限是**语法**的事(排不下就是排不下)
+ *   ⇒ 表达式这边要**先判后干**(一枚图都不取),引擎那边画的时候也要知道这个数
+ *   ⇒ 两边用**同一个常量** ⇒ 不可能走偏。
+ *   (以前这个 5 是个字面量,写在引擎的 `stack()` 里 ⇒ 表达式这边判不了。)
+ */
+export const STACK_ICONS_MAX = 5;
+
+/**
  * 不许出现的字符 —— 它们在 URL、代理、缓存里各有各的意思:
  *   ? &  查询串(能走私参数)   ;  路径参数   / \  路径
  *   空白  URL 里要编码,表达式里不许有
@@ -476,6 +486,44 @@ export function splitCorner(text: string): Split | null {
 }
 
 /**
+ * 这一项**不看库**能判出什么。
+ *
+ * ⚠️ **为什么要有这个**:布局超上限时要挑一句错话说
+ *   (「文字只能跟一枚图标排在一起」?「角标只能挂在图标上」?还是「最多叠 5 枚」?)
+ *   ⇒ 而这些在**很多情况下不用问库**就能判:
+ *     - `{…}` 强制文字 —— 一定是文字
+ *     - 长得**不像 id**(`looksLikeId` 为假)又**没有角标**的词 —— 一定是文字
+ *       (引擎那边 `atomOf` 的第三步就是文字)
+ *     - 角标的底座按同样的规矩递归判
+ *   ⇒ 判得出来的就按原来的话说,**不用取任何一枚图**。
+ *
+ * ⚠️ **判不出来的**(`'unknown'`:长得像 id,库里有没有只有库知道)
+ *   ⇒ 只能报上限 —— 宁可少说一句精确的话,也不能先把图取了(那正是这个洞的根)。
+ *
+ * 组 / 复合(`group` / `cornered` / `inside` / `layout` / `box`)
+ * —— 引擎那边**当图标用**(`itemOf` 给的是 `ref = 原文`)⇒ 一定不是文字。
+ */
+type StaticVerdict = 'text' | 'corner-on-text' | 'icon' | 'unknown';
+
+function staticVerdict(n: Expr): StaticVerdict {
+  if (n.t === 'text') return 'text';
+  // 组 / 复合 —— 引擎那边当图标用
+  if (n.t !== 'atom') return 'icon';
+  const [bare] = splitStyle(n.text);
+  // 长得像 id ⇒ 得问库(库里有没有只有库知道)⇒ 判不出来
+  if (looksLikeId(bare)) return 'unknown';
+  const split = splitCorner(bare);
+  // 又不像 id 又没有角标 ⇒ 一定是文字
+  if (!split) return 'text';
+  // 有角标 ⇒ 看底座:
+  //   底座是图标 → 这一项成角标(还是图标)
+  //   底座是文字 → 报「角标只能挂在图标上」
+  const base = staticVerdict({ t: 'atom', text: split.base, src: split.base });
+  if (base === 'text' || base === 'corner-on-text') return 'corner-on-text';
+  return 'unknown';
+}
+
+/**
  * 树 → engine 的 kind + 参数。
  *
  * 底下还是 engine 现在那套:badge / in / icon-text / text-icon / icon-text-v / stack。
@@ -526,8 +574,46 @@ export async function compileExpr(node: Expr, isIcon: IsIcon): Promise<Compiled>
       return { kind: 'stack', params: { icons: icons.join(','), layout: SHAPES[node.shape].layout } };
     }
     case 'layout': {
-      const items: Item[] = [];
-      for (const it of node.items) items.push(await itemOf(it, isIcon));
+      // ---- ① 上限**先判** —— 一张图都不取 ----
+      //
+      // ⚠️ **为什么必须先判**:以前是「先把每一项都取完,再看超没超上限」
+      //   ⇒ `a--b--c--…`(33 枚)⇒ **33 枚图全取了**才回 400
+      //   ⇒ 实测(假 ASSETS,单次 1000 ms 延迟):**33 秒墙钟**、并发峰值 1
+      //   ⇒ 一个请求就能把一个 Worker 的时间预算烧光。
+      //
+      //   对照:`tri:` / `square:`(方框摆法)的元数**写死**在语法里
+      //   ⇒ 解析器当场就知道给了几个 ⇒ 那两条路是**先判后干** ✓
+      //   ⇒ 布局这条也该一样。
+      //
+      //   `node.items.length` 是这一层**项数**的上界 —— 一项最多出一枚图标
+      //   ⇒ 项数 > 5 ⇒ 这一层**一定**排不下 ⇒ 直接拒,一张图都不取。
+      if (node.items.length > STACK_ICONS_MAX) {
+        // 消息要与原来一样 ⇒ 得知道「有没有文字」「角标挂错没有」。
+        // 这些**不问库**就能判一部分(见 staticVerdict)⇒
+        // 判得出来的就按原来的话说;判不出来的(像 id 但库里可能没有)
+        // 只能报上限 —— 宁可少说一句,也不能先把图取了。
+        const verdicts = node.items.map(staticVerdict);
+        if (verdicts.includes('text')) {
+          throw new ExprError('文字只能跟一枚图标排在一起');
+        }
+        if (verdicts.includes('corner-on-text')) {
+          throw new ExprError('角标只能挂在图标上');
+        }
+        throw new ExprError(`最多叠 ${STACK_ICONS_MAX} 枚(给了 ${node.items.length} 枚)`);
+      }
+      // ---- ② 取图**并发** ----
+      //
+      // ⚠️ **以前是一个一个取**(`for … await`)⇒ N 枚图标 N 次往返
+      //   ⇒ 串行 ⇒ 33 枚就是 33 秒。
+      // ⇒ 现在这一层的项**一起问** ⇒ N 次往返变成 1 次。
+      //
+      // **并发上限在哪**:引擎这边**不管** —— `isIcon` 是**注入**的
+      // (引擎里那一层是 `getIcon`)⇒ 真正的并发上限由**调用方**的取图层管
+      // (`IconSource` 的 `concurrency`)⇒ 引擎只管「**把问题一起问出去**」。
+      //
+      // 这一层最多 `STACK_ICONS_MAX`(5)项 ⇒ 一次最多 5 个问题在飞
+      // ⇒ 与引擎里 `stack()` 那条(`Promise.all` 取 5 枚)是同一量级。
+      const items: Item[] = await Promise.all(node.items.map((it) => itemOf(it, isIcon)));
       const texts = items.filter((i) => i.kind === 'text');
       if (texts.length) {
         if (texts.length > 1 || items.length !== 2) throw new ExprError('文字只能跟一枚图标排在一起');
@@ -544,7 +630,9 @@ export async function compileExpr(node: Expr, isIcon: IsIcon): Promise<Compiled>
       }
       const icons = items.map((i) => (i as { kind: 'icon'; ref: string }).ref);
       if (!icons.length) throw new ExprError('表达式里至少要有一枚图标');
-      if (icons.length > 5) throw new ExprError(`最多叠 5 枚(给了 ${icons.length} 枚)`);
+      // 上限在上面已经判过了(`node.items.length` ≤ 5 ⇒ 图标数也 ≤ 5)
+      // ⇒ 这里留着这一句只是**兜底**(万一路径变了也不会放过超限的)。
+      if (icons.length > STACK_ICONS_MAX) throw new ExprError(`最多叠 ${STACK_ICONS_MAX} 枚(给了 ${icons.length} 枚)`);
       return { kind: 'stack', params: { icons: icons.join(','), layout: node.dir } };
     }
   }

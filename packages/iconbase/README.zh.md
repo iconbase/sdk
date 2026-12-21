@@ -31,7 +31,7 @@ JS 有**两个**入口:
 它还带着共用的取图那层(`IconSource`、`httpTransport`)、表达式解析与消毒:
 
 ```js
-import { IconSource, httpTransport, baseIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
+import { IconSource, httpTransport, baseIconsOf, drawnIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
 
 const source = new IconSource({
   transport: httpTransport('https://cdn.example/iconbase', fetch),
@@ -41,7 +41,8 @@ const source = new IconSource({
 const svg = await source.get('infra:server');       // null = 没有这一枚
 const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map,按传入顺序
 
-baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] —— 这个 id 要取几枚
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] —— 这个 id 提到了哪几枚
+drawnIconsOf('infra:server--aws:ec2'); // 引擎真的会取的那几枚
 sanitizeSvgBody(body);                 // 共用的那一层消毒 —— 与引擎是同一套规则
 ```
 

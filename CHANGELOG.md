@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.6 — 2026-12-21
+
+The SDK side of the fourth review round.
+
+### Fixed
+
+- **A layout expression (`a--b--c`) checked its limit after doing the work** ⇒ all 33 icons
+  were fetched before the 400 came back (measured: 1,000 ms per fake asset ⇒ **33 seconds of
+  wall clock**, concurrency peak 1) ⇒ now the limit is checked **before any fetch**, and the
+  fetches run **concurrently**. The limit became `STACK_ICONS_MAX`, shared by the expression
+  layer and the engine so they cannot drift apart.
+- **The sanitiser left `<handler>` / `<listener>` / `xml:base` alone** — XML Events and a
+  global switch for URL resolution. Not exploitable today (Chrome never implemented XML
+  Events; Firefox removed them with the XBL cleanup; Chrome rejects a `javascript:` base),
+  but an incomplete filter is a hole waiting for a browser that implements it ⇒ blocked at
+  zero cost.
+- **`getMany` did not refresh the cache order on a hit** ⇒ it was really FIFO, and the
+  Worker's main fetch path goes through `getMany` ⇒ "evict the least recently used" was
+  really "evict the oldest inserted" ⇒ hits refresh now.
+
+### Docs
+
+- **The README described `baseIconsOf` as "actually fetch" — that is `drawnIconsOf`** ⇒ anyone
+  following it would keep computing fetch budgets with the wrong function ⇒ the semantics are
+  corrected and `drawnIconsOf` gets its own section (29 mentioned vs 5 fetched).
+- **The README now lists every export of the engine entry** (both languages), plus an
+  assertion: **every export must appear in the README** (a missing one used to go unnoticed).
+
+### Verified
+
+234 SDK tests · 51 Rust tests · fmt / clippy · **77/77 golden** · **78/78 parity**
+
+
 ## 0.6.5 — 2026-12-21
 
 Aligning the **budget** semantics: the outside needs to know which base icons the engine

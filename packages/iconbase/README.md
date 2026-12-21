@@ -33,7 +33,7 @@ main entry. It also carries the shared fetch layer (`IconSource`, `httpTransport
 expression parser and the sanitizer:
 
 ```js
-import { IconSource, httpTransport, baseIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
+import { IconSource, httpTransport, baseIconsOf, drawnIconsOf, sanitizeSvgBody } from '@iconbase/cli/engine';
 
 const source = new IconSource({
   transport: httpTransport('https://cdn.example/iconbase', fetch),
@@ -43,7 +43,8 @@ const source = new IconSource({
 const svg = await source.get('infra:server');       // null = no such icon
 const batch = await source.getMany(['infra:server', 'aws:ec2']); // Map, in the order given
 
-baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] — how many icons this id fetches
+baseIconsOf('infra:server--aws:ec2');  // ['infra:server', 'aws:ec2'] — which base icons this id mentions
+drawnIconsOf('infra:server--aws:ec2'); // the ones the engine really fetches
 sanitizeSvgBody(body);                 // the shared sanitizer — the same rules the engine uses
 ```
 

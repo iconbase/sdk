@@ -87,7 +87,9 @@ Worker 也不该把它拖进去(Worker 为了用它们引主入口,bundle 涨了
 import {
   renderExpr,       // 渲染一段合成表达式
   parseIconSvg,     // 解析一枚图标的 SVG
-  baseIconsOf,      // 这个 id 到底要取哪几枚底图?
+  baseIconsOf,      // 这个 id 提到了哪几枚底图?
+  drawnIconsOf,     // 引擎真的会取哪几枚底图?
+  STACK_ICONS_MAX,  // 叠加型最多画几枚
   sanitizeSvgBody,  // 共用的那一层消毒
   IconSource,       // 取图的那一层
   httpTransport,    // ……架在 fetch 上面
@@ -150,7 +152,35 @@ export default {
   中文在那边算 1,在 UTF-8 里是 3 个字节 ⇒ 缓存会比预算多占三倍。
   预算说的是字节,那账就得按字节算。
 
-### `baseIconsOf` —— 这个 id 到底要取几枚?
+### 引擎入口的导出(一个一个)
+
+`@iconbase/cli/engine` 是**纯计算** —— 不碰文件、不出网、不用 node 的 API
+⇒ 浏览器与 Worker 可以直接引。
+
+| 导出 | 是什么 |
+|---|---|
+| `renderDraw(kind, params, getIcon)` | 渲染 `KINDS` 里的一种(`badge` / `in` / `icon-text` / `text-icon` / `icon-text-v` / `stack`) |
+| `renderExpr(expr, getIcon, params)` | 渲染一段表达式(`a--b` / `a^{2}` / `frame:board{hi}` / `tri:(a)(b)(c)`) |
+| `KINDS` | `renderDraw` 认的那几种 |
+| `parseIconSvg(text)` | 一份 SVG 文档 → 引擎要用的那几块 |
+| `parseComposedId(id)` | 合成 id → 它的 kind 与参数 |
+| `parseExpr` / `compileExpr` | 表达式的文法:文本 → 树、树 → 文本 |
+| `hasOperator` / `looksLikeExpr` | 「这是不是一段表达式」 |
+| `splitStyle` | 把 `#(风格)` 后缀从 id 上摘下来 |
+| `baseIconsOf` | 这个 id **提到**了哪几枚底图 |
+| `drawnIconsOf` | 引擎**真的会取**哪几枚底图 |
+| `STACK_ICONS_MAX` | 叠加型最多画几枚 |
+| `leafIconRefs` | 表达式树里的图标引用 |
+| `textW` / `extractPrimary` | 文字宽度、正文的主色 |
+| `restyleBody` / `styleOf` / `styleFromParams` / `remapColor` | 风格系统(色表) |
+| `STYLES` / `STYLE_BY_ID` | 那几张色表 |
+| `sanitizeSvgBody` / `sanitizeSvgDoc` / `sanitizeDataUri` | 消毒层 —— 每个图标源都要过它 |
+| `IconSource` / `httpTransport` / `idToRelPath` / `utf8Bytes` / `IconFetchError` | 取图层(并发、缓存、进行中去重) |
+| `matchQuery` / `termIcons` / `scoreEntry` / `vocabScore` / `hayOf` / `norm` / `extraFor` / `bumpMatchCtx` | 检索的语义 |
+| `parseId` / `hydrate` | id 的解析 |
+| `DrawError` / `ExprError` | 引擎抛的两种错 |
+
+### `baseIconsOf` —— 这个 id **提到**了哪几枚底图?
 
 一枚合成的 id 可能要拉好几枚底图:`infra:server--aws:ec2` 取两枚,
 `square:(a)(b)(c)(d)` 取四枚。站点得**在取之前**就知道这个
@@ -166,6 +196,27 @@ baseIconsOf('infra:server#(macaron)'); // ['infra:server'] —— 风格后缀�
 
 结果是**去重之后**的,按第一次出现的次序;嵌套的表达式会递归展开。
 **别自己另写一套解析** —— 表达式的文法只有一份,这个函数就是那一份的出口。
+
+⚠️ **它数的是「id 提到了谁」,不是「引擎真会取谁」**。叠加型(`kind=stack`)引擎最多画
+`STACK_ICONS_MAX`(5)枚 ⇒ id 里提到 29 枚,引擎只会取 5 枚
+⇒ **拿 `baseIconsOf` 算预算会多算**。
+
+### `drawnIconsOf` —— 引擎**真的会取**哪几枚底图
+
+同一件事,但答的是算预算需要的那一问:
+
+```js
+import { drawnIconsOf, STACK_ICONS_MAX } from '@iconbase/cli/engine';
+
+const many = ['a:1', 'a:2', 'a:3', 'a:4', 'a:5', 'a:6', 'a:7'].join(',');
+const id = `infra:server?kind=stack&icons=${many}`;
+
+baseIconsOf(id).length;   // 7 —— id 提到了七枚
+drawnIconsOf(id).length;  // 5 —— 引擎真会取五枚(STACK_ICONS_MAX)
+```
+
+⇒ **算预算用 `drawnIconsOf`**。`baseIconsOf` 保持原样:它是对外的 API
+(命令行与文档站都在用),它答的是**语法**那一问,而它答得没错。
 
 ### 消毒
 

@@ -291,3 +291,25 @@ test('淘汰的是最久没用的那个 —— 常用的留着', async () => {
   await src.get('a');
   assert.equal(f.calls.length, calls, 'a 应该还在缓存里');
 });
+
+test('getMany 命中缓存也刷新顺序 —— 否则它其实是 FIFO', async () => {
+  // ⚠️ Worker 的取图主路径**全走 getMany** ⇒ 不刷新的话
+  // 「按字节封顶、超了淘汰最久没用的」实际是「淘汰最久插入的」。
+  let calls = 0;
+  const src = new IconSource({
+    transport: async (id) => {
+      calls++;
+      return `<svg id="${id}"/>`;   // 每条约 20 字节
+    },
+    cacheBytes: 30,                  // 每条约 13 字节 ⇒ 装得下两条
+  });
+  await src.get('a');
+  await src.get('b');
+  await src.getMany(['a']);          // 碰一下 a ⇒ a 变成「最新」
+  await src.get('c');                // 装满了 ⇒ 淘汰最久没用的那个
+  const before = calls;
+  await src.get('a');
+  assert.equal(calls, before, 'a 被 getMany 碰过 ⇒ 它是最新的 ⇒ 不该被淘汰');
+  await src.get('b');
+  assert.equal(calls, before + 1, 'b 才是最久没用的 ⇒ 第一个被淘汰');
+});

@@ -93,7 +93,9 @@ The engine entry also carries the **fetch layer** (`IconSource`, `httpTransport`
 import {
   renderExpr,       // render a composition expression
   parseIconSvg,     // parse an icon's SVG
-  baseIconsOf,      // which base icons does this id actually fetch?
+  baseIconsOf,      // which base icons does this id mention?
+  drawnIconsOf,     // which base icons does the engine actually fetch?
+  STACK_ICONS_MAX,  // how many a stack paints
   sanitizeSvgBody,  // the shared sanitizer
   IconSource,       // the fetch layer
   httpTransport,    // …built on top of fetch
@@ -160,7 +162,35 @@ Two details worth knowing:
   — Chinese counts as 1 there but 3 bytes in UTF-8, so the cache would overshoot its budget
   threefold. The budget is in bytes, so the accounting is in bytes.
 
-### `baseIconsOf` — how many icons does this id actually fetch?
+### The engine entry, export by export
+
+`@iconbase/cli/engine` is pure computation — no files, no network, no Node APIs — so the
+browser and a Worker can import it as-is.
+
+| export | what it is |
+|---|---|
+| `renderDraw(kind, params, getIcon)` | render one of the `KINDS` (`badge`, `in`, `icon-text`, `text-icon`, `icon-text-v`, `stack`) |
+| `renderExpr(expr, getIcon, params)` | render an expression (`a--b`, `a^{2}`, `frame:board{hi}`, `tri:(a)(b)(c)`) |
+| `KINDS` | the kinds `renderDraw` understands |
+| `parseIconSvg(text)` | an SVG document → the pieces the engine works with |
+| `parseComposedId(id)` | a composed id → its kind and parameters |
+| `parseExpr` / `compileExpr` | the expression grammar: text → tree, tree → text |
+| `hasOperator` / `looksLikeExpr` | "is this an expression?" |
+| `splitStyle` | split the `#(style)` suffix off an id |
+| `baseIconsOf` | which base icons an id **mentions** |
+| `drawnIconsOf` | which base icons the engine **actually fetches** |
+| `STACK_ICONS_MAX` | how many icons a stack paints |
+| `leafIconRefs` | the icon references inside an expression tree |
+| `textW` / `extractPrimary` | text width, and the main colour of a body |
+| `restyleBody` / `styleOf` / `styleFromParams` / `remapColor` | the style system (palettes) |
+| `STYLES` / `STYLE_BY_ID` | the palettes |
+| `sanitizeSvgBody` / `sanitizeSvgDoc` / `sanitizeDataUri` | the sanitiser — every icon source goes through it |
+| `IconSource` / `httpTransport` / `idToRelPath` / `utf8Bytes` / `IconFetchError` | the fetch layer (concurrency, cache, in-flight de-duplication) |
+| `matchQuery` / `termIcons` / `scoreEntry` / `vocabScore` / `hayOf` / `norm` / `extraFor` / `bumpMatchCtx` | the search semantics |
+| `parseId` / `hydrate` | id parsing |
+| `DrawError` / `ExprError` | the two error types the engine throws |
+
+### `baseIconsOf` — which base icons does this id *mention*?
 
 A composed id can pull in several base icons: `infra:server--aws:ec2` fetches two, and
 `square:(a)(b)(c)(d)` fetches four. The website has to know that **before** it fetches, so it
@@ -177,6 +207,27 @@ baseIconsOf('infra:server#(macaron)'); // ['infra:server'] — the style suffix 
 The result is de-duplicated, in first-seen order, and nested expressions are expanded
 recursively. **Do not write your own parser for this** — the expression grammar lives in one
 place, and the point of this function is to be that single place.
+
+⚠️ **It counts what the id *mentions*, not what the engine *fetches*.** For a stack
+(`kind=stack`) the engine paints at most `STACK_ICONS_MAX` (5) icons, so the id may mention
+29 while only 5 are ever fetched ⇒ **a budget computed from `baseIconsOf` over-counts**.
+
+### `drawnIconsOf` — which base icons does the engine *actually* fetch?
+
+Same idea, but it answers the question a fetch budget needs answered:
+
+```js
+import { drawnIconsOf, STACK_ICONS_MAX } from '@iconbase/cli/engine';
+
+const many = ['a:1', 'a:2', 'a:3', 'a:4', 'a:5', 'a:6', 'a:7'].join(',');
+const id = `infra:server?kind=stack&icons=${many}`;
+
+baseIconsOf(id).length;   // 7 — what the id mentions
+drawnIconsOf(id).length;  // 5 — what the engine really fetches (STACK_ICONS_MAX)
+```
+
+⇒ **Use `drawnIconsOf` for budgets.** `baseIconsOf` stays as it is: it is a public API
+(the CLI and the docs use it), and it answers a *syntax* question, which it answers correctly.
 
 ### The sanitizer
 

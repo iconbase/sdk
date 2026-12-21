@@ -19,7 +19,7 @@ import { restyleBody, styleFromParams, styleOf, STYLE_BY_ID } from './styles.ts'
 import type { Style } from './styles.ts';
 
 // 合成表达式 —— 一段文本说清一枚图标怎么合成(规格在 iconbase/sdk 的 spec/compose.md)
-import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, leafIconRefs, ExprError } from './expr.ts';
+import { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, leafIconRefs, ExprError, STACK_ICONS_MAX } from './expr.ts';
 export { parseExpr, compileExpr, hasOperator, looksLikeExpr, splitStyle, leafIconRefs, ExprError } from './expr.ts';
 export type { Expr, Leaf } from './expr.ts';
 
@@ -768,8 +768,11 @@ function bytesToBin(bytes: Uint8Array): string {
 function sanitizeIcon(body: string): string {
   return stripExternalUrls(
     stripComments(body)
-      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta)\b[\s\S]*?<\/\1>/gi, '')
-      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|link|meta)\b[^>]*\/?>/gi, '')
+      // ⚠️ **handler / listener 也在名单里**(XML Events)——
+      //   今天的浏览器都不执行它们(Chrome 从未实现;Firefox 的 XML Events 已随 XBL 清理删除)
+      //   ⇒ 今天不可利用;但过滤器不完整就是缺口,将来某个浏览器实现了就是洞 ⇒ 零代价地挡掉。
+      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta|handler|listener)\b[\s\S]*?<\/\1>/gi, '')
+      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta|handler|listener)\b[^>]*\/?>/gi, '')
       .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
       .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
       .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
@@ -933,6 +936,10 @@ function isTaintedRootAttr(name: string, value: string): boolean {
     return !value.trim().startsWith('#');
   }
   if (lower === 'src') return true; // `src` 一律去掉(跟正文一样)
+  // `xml:base` —— 会改相对地址的解析基准(能把它变成 javascript:)。
+  // 今天的浏览器会拒掉 javascript: 的基址(实测 Chrome 不执行)⇒ 今天不可利用;
+  // 但它是「改 URL 解析」的全局开关 ⇒ 剥掉零代价。
+  if (lower === 'xml:base') return true;
   // SMIL 动画的时间线属性 —— 整个去掉(理由见 sanitizeIcon 那段注释)
   if (lower === 'values' || lower === 'to' || lower === 'from' || lower === 'by') return true;
   // `style` 属性里的外链 url() —— 页内的 url(#g) 留着
@@ -1295,8 +1302,12 @@ function stackItemIcons(one: string): string[] {
  *   ⇒ 外面(站点)算取图预算时**不知道**这个数 ⇒ 只能靠猜
  *   ⇒ 猜错的方向是「多算」⇒ 预算被虚报。
  * ⇒ 提成常量 ⇒ 站点与引擎**用同一个数**。
+ *
+ * ⚠️ **现在它住在表达式那边**(`expr.ts`)—— 上限是**语法**的事:
+ *   表达式那边要**先判后干**(超了就一枚图都不取)⇒ 两边得用同一个数
+ *   ⇒ 常量住在低一层,这边再导出出去(对外的名字与位置都不变)。
  */
-export const STACK_ICONS_MAX = 5;
+export { STACK_ICONS_MAX } from './expr.ts';
 
 /**
  * 引擎**实际**会去取哪几枚底图 —— 与 `baseIconsOf` 并排,语义不同。

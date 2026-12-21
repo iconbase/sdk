@@ -10,6 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 
 const engine = await import('../dist/engine.mjs');
 const {
@@ -137,4 +138,26 @@ test('README:取失败 ≠ 没有 —— 抛 IconFetchError 且带着 id', async
     assert.equal(e.id, 'infra:server');
     return true;
   });
+});
+
+// ---------------------------------------------------------------- 公开 API 都要有文档
+//
+// ⚠️ **为什么要有这条**:0.6.5 加了 `drawnIconsOf` 与 `STACK_ICONS_MAX`,
+//   而 README 里 `baseIconsOf` 却被写成「actually fetch」——
+//   ⇒ 照着 README 写的人会**继续用错的那个函数**算取图预算
+//   ⇒ 而 README 里有没有新导出,**没有任何测试会发现**。
+//
+// ⇒ 这条断言:引擎入口的**每个值导出**都必须在 README 里出现过。
+test('引擎入口的每个导出,README 里都得有', async () => {
+  const engine = await import('../dist/engine.mjs');
+  // ⚠️ 查的是**根 README**(完整那份)—— 包里那份是节选
+  // ⇒ **中英两份都查** —— 一份有、另一份没有,也是没跟上
+  const missing = [];
+  for (const f of ['../../../README.md', '../../../README.zh.md']) {
+    const readme = readFileSync(new URL(f, import.meta.url), 'utf8');
+    for (const name of Object.keys(engine)) {
+      if (!readme.includes(name)) missing.push(`${f.split('/').pop()}:${name}`);
+    }
+  }
+  assert.deepEqual(missing, [], `README 里没有这些导出:${missing.join(', ')}`);
 });

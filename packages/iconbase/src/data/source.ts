@@ -168,12 +168,17 @@ export class IconSource {
       order.push(id);
     }
     // 缓存里有的直接用,不进队列
+    // ⚠️ **命中也要刷新顺序**(delete + set 挪到末尾)—— 不然 `getMany` 走的是 FIFO,
+    //   而 Worker 的取图主路径**全走 getMany** ⇒ 「淘汰最久没用的」实际是「最久插入的」。
     const queue: string[] = [];
     const cached = new Map<string, string>();
     for (const id of order) {
       const hit = this.cache.get(id);
-      if (hit) cached.set(id, hit.text);
-      else queue.push(id);
+      if (hit) {
+        cached.set(id, hit.text);
+        this.cache.delete(id);
+        this.cache.set(id, hit);
+      } else queue.push(id);
     }
     // 剩下的并发取
     const fetched = new Map<string, string | null>();

@@ -158,3 +158,24 @@ test('不是 SVG 的 data URI ⇒ null(调用方该跳过它)', () => {
   assert.equal(sanitizeDataUri('data:image/svg+xml;base64,'), null, '空的 ⇒ null');
   assert.equal(sanitizeDataUri('data:image/svg+xml;base64,!!!不是 base64!!!'), null, '坏 base64 ⇒ null');
 });
+
+// ---------------------------------------------------------------- XML Events 与 xml:base
+//
+// ⚠️ **今天不可利用**:`handler` / `listener` 是 XML Events ——
+//   Chrome/Blink 从未实现;Firefox 的 XML Events 已随 XBL 清理删除;SVG 2 不再含该元素
+//   ⇒ 今天的浏览器都不执行它们(审查方起真 Chrome 实测过)。
+// ⇒ 但过滤器不完整就是缺口:将来某个浏览器实现了就是洞 ⇒ 零代价地挡掉。
+test('handler / listener 要挡住', () => {
+  for (const tag of ['handler', 'listener']) {
+    const evil = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><${tag} type="text/javascript">alert(document.domain)</${tag}><rect/></svg>`;
+    const clean = throughDataUri(evil);
+    assert.ok(!new RegExp(`<${tag}`, 'i').test(clean), `${tag} 不该留在产物里`);
+    assert.ok(!/alert\(document\.domain\)/.test(clean), '载荷不该在');
+  }
+});
+
+test('xml:base 要剥掉 —— 它会改相对地址的解析基准', () => {
+  const evil = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" xml:base="javascript:alert(1)"><rect/></svg>';
+  const clean = throughDataUri(evil);
+  assert.ok(!/xml:base/.test(clean), 'xml:base 不该留着');
+});
