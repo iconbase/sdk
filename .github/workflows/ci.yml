@@ -27,7 +27,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install
+      # ⚠️ **用 `npm ci` 不是 `npm install`** —— install 会照 semver 解析出
+      #   「当下最新」的那批,而不是 lockfile 钉的那批 ⇒ 下面那道 lockfile 的闸
+      #   就没人用了(钉的 esbuild/typescript 实际没被装上)。
+      - run: npm ci
       - run: npm test
 
   # lockfile 是不是跟 package.json 对得上
@@ -74,7 +77,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install
+      - run: npm ci
       - run: npm run golden --workspace @iconbase/cli
 
   # 对拍 —— 两份命令行,同一批请求,输出要逐字节相同
@@ -86,7 +89,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm install
+      - run: npm ci
       - run: npm run build --workspace @iconbase/cli
       - run: cargo build --release
       - run: node scripts/parity.mjs

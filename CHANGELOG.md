@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.4 — 2026-12-21
+
+The SDK side of the third review round.
+
+### Fixed
+
+- **The sanitiser now covers the root tag's attributes** — it only touched the body
+  (`src.body`), so event attributes and external `href`s on `<svg onload="…">` survived
+  verbatim into the output ⇒ the public API (`/api/icons.json`) echoed them ⇒ an external
+  consumer inlining the response is a stored XSS.
+  ⚠️ The `/draw/icon` path happened to be safe (the engine rebuilds the SVG from the body
+  only, so the root tag was dropped) — but that was **coincidence**, not design: the next
+  icon source added would have slipped through.
+  ⇒ `sanitizeSvgDoc` now covers the root tag's attributes and the body together.
+  The geometry and namespace attributes (`xmlns` / `viewBox` / `width` / `height` / `fill` /
+  `stroke`) are **untouched** — the currentColor line-art icons take their colour from the
+  root tag, and changing it would break them; in-page anchors (`href="#g"`, `url(#g)`) stay.
+- **A data URI that is not an SVG** (empty, broken base64) now returns `null`
+  (it used to echo garbage that the caller should skip).
+- **Three CI jobs now use `npm ci`** — `npm install` resolves "whatever is newest" by semver
+  instead of what the lockfile pins ⇒ the lockfile gate had no users.
+- **The "run it manually" path of both workflows works now** — the tag-versus-version check
+  applies **only when a tag was pushed** (on a manual run `ref_name` is the branch name, so
+  the manual re-release path was dead).
+- **`baseIconsOf` agrees with what the engine actually paints** — for
+  `kind=stack&icons=…` the engine takes the first 5 while `baseIconsOf` counted 200 ⇒ the
+  budget was over-reported.
+
+### Verified
+
+225 SDK tests · 51 Rust tests · fmt / clippy · **77/77 golden** · **78/78 parity**
+
+
 ## 0.6.3 — 2026-12-21
 
 The SDK side of the second review round.
@@ -34,79 +67,6 @@ The SDK side of the second review round.
 210 SDK tests · 52 Rust tests · fmt / clippy · **77/77 golden** · **78/78 parity** ·
 18,795 real icons sanitised with zero differences, idempotent
 
-
-## Unreleased
-
-The fixes after the second review round. **None of them is directly exploitable in Chrome
-today** — but two of them break the code's own rules, and one was a documentation debt.
-
-### Fixed
-
-- **The sanitiser missed SMIL's `to=` / `from=` / `by=` and `src=`** — the previous round added
-  `values=` but not its three siblings: `<set attributeName="href" to="https://evil.example/x">`,
-  `<animate … from=…>`, `<animate … by=…>` and `<image src="https://evil.example/track.png">`
-  went **into the produced document verbatim**.
-  ⚠️ **Not directly exploitable in Chrome today** (`<set attributeName="href">` does nothing;
-  `<image src=external>` fires no request in an img or standalone document context) — but
-  ① it breaks the code's own whitelist rule (no external references at all); ② the payload string
-  is **echoed verbatim to external API consumers** (both `/api/icons.json` and `/draw/`);
-  ③ a different renderer, or a future CSP, would bring it alive.
-  ⇒ `to=` / `from=` / `by=` are now removed **whole**, like `values=` (SMIL animation means
-  nothing for an icon); `src=` joins the external-reference filter.
-  **No harm to real icons**: across all 18,795 of them those four attributes **never occur**
-  (nor do `<animate>` / `<set>` / `<image>`); before-and-after comparison is **zero differences**
-  and **idempotent**.
-- **`isSafeKey` had two different definitions** — JS used `/[\s -]/` (ASCII), Rust used
-  `char::is_control() || char::is_whitespace()` (Unicode) ⇒ **U+0085 / U+009B / U+009F**: JS
-  allowed, Rust rejected; **U+FEFF**: JS rejected, Rust allowed.
-  ⇒ Both use the **Unicode** definition now (Rust's): JS became `\p{Cc}` and `\p{White_Space}`.
-  **The cases exist in one place only** (`packages/iconbase/test/fixtures/safe-key-cases.json`,
-  35 entries) ⇒ JS and Rust read **the same file** ⇒ they cannot drift apart again.
-- **A comment claimed "byte for byte identical" and that was not true** — the comments on
-  `stripComments` / `stripExternalUrls` overstated it. Fuzzing 200k inputs: on **closed** inputs
-  the two are byte for byte identical (0 differences); on **unclosed** inputs they differ
-  (the new one removes more — which is right: an unclosed comment swallows the rest in XML).
-  ⇒ The comments now say what is actually true. On real icons there is **no difference at all**
-  (all 18,795).
-- **The committed `package-lock.json` still said 0.3.1** — while `packages/iconbase/package.json`
-  was already 0.6.2. `npm ci` **does not complain** (it installs from the lockfile and does not
-  rewrite it) ⇒ nobody got a warning.
-  ⇒ Ran `npm install` so the lockfile matches; CI now runs `npm ci` and then
-  `git diff --exit-code package-lock.json`.
-- **There was a second lockfile** — `packages/iconbase/package-lock.json` is a leftover from
-  before the workspace layout, still recording the old name `iconbase` and version `0.1.0`
-  ⇒ removed (a workspace has exactly one lockfile, at the root).
-- **`data/source.ts` claimed "front end, Worker and command line share one policy"** — but the
-  **front end does not**: the website's `webapp/compose-local.js` has its own Map + fetch (no byte
-  budget, no in-flight de-duplication).
-  ⇒ The file header now says what is true ("Worker and command line share it; the browser side
-  is not wired up yet"). Wiring it up is the **website's** job, not this repository's.
-
-### Documented
-
-- **None of the new public API was in the docs** — `IconSource` · `httpTransport` · `utf8Bytes` ·
-  `idToRelPath` · `IconFetchError` · `IconMissingError` · `baseIconsOf` · `sanitizeDataUri` ·
-  `sanitizeSvgBody`, and the `@iconbase/cli/engine` **subpath export**.
-  ⇒ The SDK's `README.md` and `README.zh.md` each gained a section: what the **engine entry**
-  is and how it differs from the main entry; a minimal runnable `IconSource` + `httpTransport`
-  example (one for the browser, one for a Worker); what `baseIconsOf` is for (the website needs
-  it to budget its fetches); and the sanitizer exports (the exit of the shared layer).
-  ⇒ The two package READMEs (the ones npm users see) got the same section.
-  ⇒ **Every example is an assertion** (`test/readme.test.mjs`) — the docs go red when they
-  drift from the code.
-
-### Added
-
-- Four new test files: `safe-key-cases.json` (35 cross-language parity cases) ·
-  `safe_key_parity.rs` (the Rust side reads that same file) ·
-  `sanitize-real.test.mjs` (real icons: sanitising changes nothing, and is idempotent) ·
-  `readme.test.mjs` (the README's examples, run one by one).
-
-### Verified
-
-SDK tests **210** all pass · Rust **52** all pass · fmt / clippy clean · **golden 77/77** ·
-**parity 78/78** · all 18,795 real icons: sanitising **zero differences**, **idempotent**, and
-**zero external references** through the production path
 
 
 ## 0.6.2 — 2026-12-21

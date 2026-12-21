@@ -1,5 +1,36 @@
 # 改动记
 
+## 0.6.4 — 2026-12-21
+
+第 3 轮 review 的 SDK 侧。
+
+### 修的
+
+- **消毒要盖到根标签的属性** —— 以前消毒**只动正文**(`src.body`)⇒ 根标签
+  `<svg onload="…">` 上的事件属性与外链 `href` **原样留在产物里**
+  ⇒ 对外的公开 API(`/api/icons.json`)回显它 ⇒ 外部消费方把返回值内联进 HTML
+  就是存储型 XSS。
+  ⚠️ `/draw/icon` 那条路当时是安全的(引擎只拿 body 重建 SVG,根标签整个丢掉)
+  ⇒ 但那是**巧合**,不是设计 —— 将来新增的图标源就会漏。
+  ⇒ 新增 `sanitizeSvgDoc`:根标签的属性 + 正文,一处不落。
+  几何与命名空间那些属性(`xmlns` / `viewBox` / `width` / `height` / `fill` / `stroke`)
+  **一个字都不动** —— currentColor 那套线稿图标靠根标签取色,动了就画错;
+  页内锚点(`href="#g"`、`url(#g)`)保留。
+- **不是 SVG 的 data URI**(空的、坏 base64)现在返回 `null`
+  (以前会回显一段垃圾 ⇒ 调用方该跳过它)。
+- **CI 的三个 job 改用 `npm ci`** —— `npm install` 会照 semver 解析出「当下最新」的那批,
+  而不是 lockfile 钉的那批 ⇒ lockfile 那道闸没人用。
+- **两个 workflow 的「手动跑」那条路修好** —— 标签与版本的校验**只在打标签时**生效
+  (手动跑时 `ref_name` 是分支名 ⇒ 以前手动补发永远是死的)。
+- **`baseIconsOf` 与引擎实画的底图数对齐** —— `kind=stack&icons=…` 引擎只取前 5 枚,
+  而 `baseIconsOf` 算出 200 枚 ⇒ 预算被虚报。
+
+### 验过
+
+SDK 测试 **225 个**全过 · Rust **51 个**全过 · fmt / clippy 过 · **金标准 77/77** ·
+**对拍 78/78**
+
+
 ## 0.6.3 — 2026-12-21
 
 第 2 轮 review 的 SDK 侧。
@@ -30,63 +61,6 @@
 SDK 测试 210 个 · Rust 52 个 · fmt / clippy 过 · **金标准 77/77** · **对拍 78/78** ·
 全库 18,795 枚消毒零差异且幂等
 
-
-## 未发布
-
-第 2 轮 review 之后的修补。**没有一条今天在 Chrome 里能直接打** ——
-但有两条违反代码自己的规矩,还有一条是文档欠账。
-
-### 修的
-
-- **消毒漏了 SMIL 的 `to=` / `from=` / `by=` 与 `src=`** —— 上一轮补了 `values=`,没补它的三条腿:
-  `<set attributeName="href" to="https://evil.example/x">`、`<animate … from=…>`、`<animate … by=…>`、
-  `<image src="https://evil.example/track.png">` **原样进产物**。
-  ⚠️ **今天在 Chrome 里不可直接利用**(`<set attributeName="href">` 不生效;
-  `<image src=外链>` 在 img 与独立文档上下文里都没发请求)——
-  但 ① 违反代码自己的白名单规矩(外链一律去掉);② 载荷字符串被**原样回显给外部 API 消费方**
-  (`/api/icons.json` 与 `/draw/` 两条路都通);③ 换个渲染端或将来加了 CSP 就会活。
-  ⇒ `to=` / `from=` / `by=` 跟 `values=` 一样**整条属性去掉**(SMIL 动画对图标没有意义);
-  `src=` 也加进外链过滤。
-  **真图标零误伤**:全库 18,795 枚里这四个属性**一次都没出现过**(也没有 `<animate>` / `<set>` / `<image>`),
-  改动前后逐枚比对**零差异**、**幂等**。
-- **`isSafeKey` 两边口径不一致** —— JS 用 `/[\s -]/`(ASCII),Rust 用 `char::is_control() || char::is_whitespace()`
-  (Unicode)⇒ **U+0085 / U+009B / U+009F**:JS 放行、Rust 拒;**U+FEFF**:JS 拒、Rust 放行。
-  ⇒ 两边都用 **Unicode 口径**(Rust 那个):JS 改成 `\p{Cc}` 与 `\p{White_Space}`。
-  **用例只有一份**(`packages/iconbase/test/fixtures/safe-key-cases.json`,35 条)⇒ JS 与 Rust 读**同一个文件**
-  ⇒ 不会再走偏。
-- **注释说「逐字节相同」,实测不成立** —— `stripComments` / `stripExternalUrls` 的注释说过头了。
-  fuzz 20 万次:**已闭合的输入上两边逐字节相同(0 处不同)**;**未闭合的输入上不同**
-  (新版删得更多 —— 那是对的:XML 里未闭合的注释整段都是注释)。
-  ⇒ 注释改成准确的说法。真图标上**新旧 0 差异**(全库 18,795 枚)。
-- **committed 的 `package-lock.json` 记的还是 0.3.1** —— `packages/iconbase/package.json` 已经是 0.6.2。
-  `npm ci` **不报错**(它照着 lockfile 装,也不改它)⇒ 没人收到警告。
-  ⇒ 跑 `npm install` 让 lockfile 对上;CI 加一道 `npm ci` 之后 `git diff --exit-code package-lock.json`。
-- **还发现了第二个 lockfile** —— `packages/iconbase/package-lock.json` 是工作区改造前的遗留,
-  记的还是旧名字 `iconbase` 与旧版本 `0.1.0` ⇒ 删掉(工作区的 lockfile 只有根上那个)。
-- **`data/source.ts` 的文件头说「前端、Worker、命令行共用一套策略」** —— 实际上**前端不成立**:
-  站点的 `webapp/compose-local.js` 自己写了一套 Map + fetch(没有字节预算、没有 in-flight 去重)。
-  ⇒ 文件头改成准确的说法(「Worker 与命令行共用;浏览器那份还没接」)。接过来是**站点的活**。
-
-### 补的文档
-
-- **新公开 API 一个都没进文档** —— `IconSource` · `httpTransport` · `utf8Bytes` · `idToRelPath` ·
-  `IconFetchError` · `IconMissingError` · `baseIconsOf` · `sanitizeDataUri` · `sanitizeSvgBody` ·
-  以及 `@iconbase/cli/engine` 这个**子路径导出**。
-  ⇒ SDK 的 `README.md` 与 `README.zh.md` 各加一节:**引擎入口**是什么、跟主入口的区别;
-  `IconSource` + `httpTransport` 的最小可跑例子(浏览器与 Worker 各一段);
-  `baseIconsOf` 是干什么的(站点算取图预算要用);消毒那几个导出(共用那一层的出口)。
-  ⇒ 包里那两份 README(npm 上用户看到的那两份)也补了同一节。
-  ⇒ **例子都做成断言**(`test/readme.test.mjs`)—— 文档跟代码对不上就会红。
-
-### 加的
-
-- 四个新的测试文件:`safe-key-cases.json`(跨语言对拍用例,35 条)· `safe_key_parity.rs`(Rust 那边读同一个文件)
-  · `sanitize-real.test.mjs`(真图标消毒零变化 + 幂等)· `readme.test.mjs`(README 的例子逐段跑)。
-
-### 验过
-
-SDK 测试 **210 个**全过 · Rust **52 个**全过 · fmt / clippy 过 · **金标准 77/77** · **对拍 78/78**
-· 全库 18,795 枚真图标:消毒**零差异**、**幂等**、走产物那条路**零外链**
 
 
 ## 0.6.2 — 2026-12-21

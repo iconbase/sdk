@@ -36,7 +36,9 @@ jobs:
           echo "version=$crate" >> "$GITHUB_OUTPUT"
           echo "版本:crate=$crate npm=$npm"
           [ "$crate" = "$npm" ] || { echo "crate 与 npm 的版本不一样"; exit 1; }
-          if [ "${{ github.ref_name }}" != "" ] && [ "${{ github.ref_name }}" != "v$crate" ]; then
+          # ⚠️ **只在打标签时校验** —— 手动跑(workflow_dispatch)时 ref_name 是**分支名**,
+          #   拿它跟版本比 ⇒ 手动补发那条路永远是死的。
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${{ github.ref_name }}" != "v$crate" ]; then
             echo "标签 ${{ github.ref_name }} 与版本 $crate 对不上"; exit 1
           fi
 
