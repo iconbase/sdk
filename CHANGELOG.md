@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.6.3 — 2026-12-21
+
+The SDK side of the second review round.
+
+### Fixed
+
+- **The sanitiser missed SMIL's `to=` / `from=` / `by=` and `src=`** — the engine only handled
+  `href` / `xlink:href` / unquoted href / the `style` attribute / `values=` ⇒
+  `<set attributeName="href" to="https://evil.example/x">` and
+  `<image src="https://evil.example/track.png">` reached the output verbatim (both paths:
+  `/draw/` and `/api/icons.json`). Not directly exploitable in Chrome today (verified with a real
+  browser), but it breaks the engine's own whitelist rule and the payload is echoed verbatim to
+  external API consumers. The three SMIL attributes now go the same way as `values=`; `src=` joins
+  the external-URL filter. Checked against all 18,795 real icons: zero uses, zero differences
+  between old and new, idempotent ⇒ **no collateral damage**.
+- **`isSafeKey` disagreed between the two sides** — JS used an ASCII rule, Rust a Unicode one
+  ⇒ U+0085/009B/009F and U+FEFF got opposite verdicts. Both use the Unicode rule now, and there
+  is **one** set of cases (`test/fixtures/safe-key-cases.json`, read by both) ⇒ they cannot drift apart again.
+- **A comment claimed "byte-identical" that isn't** — the differences are all on **unclosed** input
+  (the new code is stricter there, which is correct) ⇒ comment fixed, behaviour untouched.
+- **`package-lock.json` still said 0.3.1** ⇒ fixed; a second leftover lockfile turned up ⇒ deleted;
+  CI now checks that `npm ci` leaves the lockfile alone.
+- **None of the new public API was documented** ⇒ the README gained a section: the engine entry
+  point vs the main one, a runnable minimal example of `IconSource` + `httpTransport` (one for the
+  browser, one for a Worker), what `baseIconsOf` is for, and the sanitiser exports. **The examples
+  are assertions** ⇒ docs that drift from the code turn the build red.
+- **`httpTransport` has no production caller** ⇒ the file header now says so accurately (Worker and
+  CLI share it; the browser does not yet).
+
+### Verified
+
+210 SDK tests · 52 Rust tests · fmt / clippy · **77/77 golden** · **78/78 parity** ·
+18,795 real icons sanitised with zero differences, idempotent
+
+
 ## Unreleased
 
 The fixes after the second review round. **None of them is directly exploitable in Chrome

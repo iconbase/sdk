@@ -1,5 +1,36 @@
 # 改动记
 
+## 0.6.3 — 2026-12-21
+
+第 2 轮 review 的 SDK 侧。
+
+### 修的
+
+- **消毒漏了 SMIL 的 `to=` / `from=` / `by=` 与 `src=`** —— 引擎只处理了 `href` / `xlink:href` /
+  未加引号的 href / `style` 属性 / `values=` ⇒ `<set attributeName="href" to="https://evil.example/x">`、
+  `<image src="https://evil.example/track.png">` 原样进产物 ⇒ 两条路(`/draw/` 与
+  `/api/icons.json`)都通。⚠️ 今天在 Chrome 上不可直接利用(审查方起真 Chrome 验过),
+  但违反代码自己的白名单规矩,且载荷被**原样回显给外部 API 消费方**。
+  ⇒ SMIL 那三个属性跟 `values=` 合并成一条正则整条去掉;`src=` 进外链过滤。
+  ⇒ 核过全库 18,795 枚:真图标里这些用法 0 个、新旧实现 0 处不同、幂等 ⇒ **零误伤**。
+- **`isSafeKey` 两边口径不一致** —— JS 用 ASCII 口径、Rust 用 Unicode 口径
+  ⇒ U+0085/009B/009F 与 U+FEFF 两边结论相反。⇒ 两边都用 Unicode 口径,
+  用例**只有一份**(`test/fixtures/safe-key-cases.json`,JS 与 Rust 读同一个文件)⇒ 不可能再走偏。
+- **注释说「逐字节相同」实测不成立** —— 差异全在**未闭合**的输入上(新版更严,那是对的)
+  ⇒ 改注释,不改行为。
+- **`package-lock.json` 记的还是 0.3.1** ⇒ 对上;顺带发现第二个遗留 lockfile ⇒ 删;
+  CI 加一道「npm ci 之后 lockfile 不得变动」的检查。
+- **新公开 API 一个都没进文档** ⇒ README 加一节:引擎入口与主入口的区别、
+  `IconSource` + `httpTransport` 的最小可跑例子(浏览器与 Worker 各一段)、
+  `baseIconsOf` 干什么、消毒那几个导出。**例子做成了断言** ⇒ 文档与代码对不上就红。
+- **`httpTransport` 生产上没人用** ⇒ 文件头的说法改准确(Worker 与命令行共用;浏览器那份还没接)。
+
+### 验过
+
+SDK 测试 210 个 · Rust 52 个 · fmt / clippy 过 · **金标准 77/77** · **对拍 78/78** ·
+全库 18,795 枚消毒零差异且幂等
+
+
 ## 未发布
 
 第 2 轮 review 之后的修补。**没有一条今天在 Chrome 里能直接打** ——
