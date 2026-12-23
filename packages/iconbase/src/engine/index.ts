@@ -765,14 +765,33 @@ function bytesToBin(bytes: Uint8Array): string {
  * ⚠️ **注释与 `url(` 两条不用正则** —— 见下面那两个函数的说明:
  * 正则那两条在畸形输入上是**二次方**的(一个请求能烧掉整个 Worker 的 CPU 预算)。
  */
+/**
+ * 挡掉的元素名 —— **允许命名空间前缀**。
+ *
+ * ⚠️ **为什么允许前缀**(第 5 轮 review 查出来的洞):
+ *   `<svg:script>alert(1)</svg:script>` —— 元素名绑到 SVG 命名空间
+ *   ⇒ 它**仍是脚本元素**(Chrome 以 XML 解析该 SVG 时,审查方实测**执行了**)
+ *   ⇒ 黑名单若只认字面名 `<script>`,加个前缀就绕开了。
+ *   ⇒ 名字的形状 = `(前缀:)?(script|foreignObject|…)`。
+ */
+const BAD_EL =
+  '(?:[\\w.-]+:)?(?:script|foreignObject|iframe|object|embed|audio|video|style|link|meta|handler|listener)';
+
 function sanitizeIcon(body: string): string {
   return stripExternalUrls(
-    stripComments(body)
+    sanitizeTagAttrs(
+      stripComments(body)
       // ⚠️ **handler / listener 也在名单里**(XML Events)——
       //   今天的浏览器都不执行它们(Chrome 从未实现;Firefox 的 XML Events 已随 XBL 清理删除)
       //   ⇒ 今天不可利用;但过滤器不完整就是缺口,将来某个浏览器实现了就是洞 ⇒ 零代价地挡掉。
-      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta|handler|listener)\b[\s\S]*?<\/\1>/gi, '')
-      .replace(/<(script|foreignObject|iframe|object|embed|audio|video|style|link|meta|handler|listener)\b[^>]*\/?>/gi, '')
+      //
+      // ⚠️ **名字前面可以有命名空间前缀**(第 5 轮 review 查出来的洞):
+      //   `<svg:script>alert(1)</svg:script>` —— 黑名单是**字面名**
+      //   ⇒ 前缀一加就绕开了 ⇒ 元素名绑到 SVG 命名空间仍是脚本元素
+      //   ⇒ 审查方实测:Chrome 以 XML 解析该 SVG 时**脚本执行了**。
+      //   ⇒ 现在名字允许 `(前缀:)?` ⇒ `<svg:script>` / `<s:script>` 一样挡掉。
+      .replace(new RegExp(`<${BAD_EL}\\b[\\s\\S]*?<\\/${BAD_EL}\\s*>`, 'gi'), '')
+      .replace(new RegExp(`<${BAD_EL}\\b[^>]*\\/?>`, 'gi'), '')
       .replace(/\son[a-z]+\s*=\s*"[^"]*"/gi, '')
       .replace(/\son[a-z]+\s*=\s*'[^']*'/gi, '')
       .replace(/\son[a-z]+\s*=\s*[^\s>]+/gi, '')
@@ -813,7 +832,91 @@ function sanitizeIcon(body: string): string {
       .replace(/\s(?:values|to|from|by)\s*=\s*"[^"]*"/gi, '')
       .replace(/\s(?:values|to|from|by)\s*=\s*'[^']*'/gi, '')
       .replace(/\s(?:values|to|from|by)\s*=\s*[^\s>]+/gi, ''),
+    ),
   );
+}
+
+/**
+ * **标签内部**再过一遍属性规则 —— 只在 `<…>` 里面过。
+ *
+ * ⚠️ **为什么要有这一层**(第 5 轮 review 查出来的洞):
+ *   HTML 分词器把 `/` 当**属性分隔符** —— `<a/onclick="alert(1)">` 里的
+ *   `onclick` **是真属性**(审查方实测:Chrome 里 root svg 的 load 事件触发)。
+ *   ⇒ 而正文那几条正则要求属性前面是**空白** ⇒ `/` 不是空白 ⇒ 漏了。
+ *   ⇒ `<animate/onbegin="alert(1)" …>` 同理。
+ *
+ * ⚠️ **为什么不在整份正文上跑正则**(那样会把正文里的斜杠也当成属性):
+ *   文本里的 `…/onload=…`(比如一段 URL)会被误伤 ⇒ **产物里的话被吃掉**。
+ *   ⇒ 所以这里**只在标签内部**扫 ⇒ 文本一个字都不动。
+ *
+ * ⚠️ **为什么不用正则扫标签**(而是手写扫描):
+ *   ① 引号里的 `>` 不能当标签结束(`<a title="x>y">`)⇒ 得认引号;
+ *   ② 属性值里可能有 `/onload=…`(`title="x/onload=1"`)⇒ **不能**按斜杠硬切
+ *      ⇒ 得一条一条地读属性(引号里的内容整体跳过)——
+ *      这正是 `sanitizeAttrs` 那套扫描器做的事 ⇒ **复用它**,不写第二套。
+ *
+ * ⚠️ **形状不许变**:标签名与属性值的写法都**逐字节保留**
+ *   (只删该删的属性)⇒ 真图标的输出不变。
+ */
+function sanitizeTagAttrs(s: string): string {
+  let out = '';
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const lt = s.indexOf('<', i);
+    if (lt < 0) {
+      out += s.slice(i);
+      break;
+    }
+    out += s.slice(i, lt);
+    // ---- 找这个标签的 `>`(引号里的 `>` 不算)----
+    let j = lt + 1;
+    let q = '';
+    for (; j < n; j++) {
+      const c = s[j];
+      if (q) {
+        if (c === q) q = '';
+      } else if (c === '"' || c === "'") {
+        q = c;
+      } else if (c === '>') {
+        break;
+      }
+    }
+    if (j >= n) {
+      out += s.slice(lt); // 没闭合的标签 ⇒ 原样(浏览器也是这么处理的)
+      break;
+    }
+    out += '<' + sanitizeTagInner(s.slice(lt + 1, j)) + '>';
+    i = j + 1;
+  }
+  return out;
+}
+
+/**
+ * 一个标签的内部 —— 标签名 + 属性 ⇒ **只动属性**。
+ *
+ * ⚠️ **标签名到第一个空白或 `/` 为止** —— HTML 分词器也是这么分的
+ *   (`<a/onclick=…>` 的标签名是 `a`,`onclick` 是**另一个属性**)。
+ *
+ * ⚠️ **结尾那个 `/` 是自闭合标记,不是属性** ⇒ 留着
+ *   (去掉它会把 `<rect/>` 变成 `<rect>` ⇒ 产物的字节变了 ⇒ 形状变了)。
+ */
+function sanitizeTagInner(inner: string): string {
+  // ---- 闭合标签(`</name>`)—— 里面没有属性 ⇒ **原样** ----
+  //
+  // ⚠️ **别把它当成「标签名是空、属性是 `/name`」** ——
+  //   那会把 `</linearGradient>` 变成 `<linearGradient>`
+  //   (真图标就被改坏了 —— 全库 18,795 枚里到处是这种闭合标签)。
+  if (inner.startsWith('/')) return inner;
+  let k = 0;
+  while (k < inner.length && !/[\s/]/.test(inner[k])) k++;
+  const name = inner.slice(0, k);
+  const rest = inner.slice(k);
+  // 末尾的 `/`(自闭合标记)—— 连它前面的空白一起留着
+  const tm = /[ \t]*\/$/.exec(rest);
+  const attrsPart = tm ? rest.slice(0, tm.index) : rest;
+  const tail = tm ? rest.slice(tm.index) : '';
+  return name + sanitizeAttrs(attrsPart) + tail;
 }
 
 /**
@@ -845,7 +948,7 @@ function sanitizeIcon(body: string): string {
  *   这里扫的是**属性**(`名="值"` / `名='值'` / `名=值`),不是任意文本 ⇒
  *   扫描器能线性走完。
  */
-function sanitizeRootAttrs(attrs: string): string {
+function sanitizeAttrs(attrs: string, rootTag = false): string {
   let out = '';
   let i = 0;
   const n = attrs.length;
@@ -858,10 +961,35 @@ function sanitizeRootAttrs(attrs: string): string {
     let wsStart = i;
     while (wsStart < n && /\s/.test(attrs[wsStart])) wsStart++;
     if (wsStart >= n) { out += attrs.slice(i); break; }
+    // ---- 1b. `/` —— 属性分隔符,还是自闭合标记? ----
+    //
+    // ⚠️ **HTML 分词器把 `/` 当属性分隔符**(第 5 轮 review 的洞):
+    //   `<svg xmlns="…"/onload="alert(1)">` —— `onload` 是**真属性**
+    //   (审查方实测:Chrome 里 root svg 的 load 事件自动触发,无需交互)
+    //   ⇒ 根标签的属性扫描以前把 `/` 吃进了名字(`/onload`)⇒ 判据落空。
+    //
+    // ⇒ 现在:`/` 是分隔符就**丢掉**(浏览器也是丢的),
+    //   后面那个 `>` 之前的 `/` 是**自闭合标记**就**留着**。
+    if (attrs[wsStart] === '/') {
+      let p = wsStart + 1;
+      while (p < n && /\s/.test(attrs[p])) p++;
+      if (attrs[p] === '>') {
+        // 自闭合标记 —— 原样留着(它是标签的一部分,不是属性)
+        out += attrs.slice(i);
+        break;
+      }
+      // 分隔符 —— 丢掉它,继续扫后面的属性
+      out += attrs.slice(i, wsStart);
+      i = wsStart + 1;
+      continue;
+    }
     const nameStart = wsStart;
-    // ---- 2. 属性名 ---- 到 `=` 或空白为止
+    // ---- 2. 属性名 ---- 到 `=` / 空白 / `/` 为止
+    //
+    // ⚠️ **`/` 也要停** —— 否则 `a/onload="x"` 的名字会读成 `a/onload`
+    //   ⇒ 判据 `startsWith('on')` 落空 ⇒ 事件属性留下。
     let j = nameStart;
-    while (j < n && !/[\s=]/.test(attrs[j])) j++;
+    while (j < n && !/[\s=/]/.test(attrs[j])) j++;
     const name = attrs.slice(nameStart, j);
     // ---- 3. `=` ----
     let k = j;
@@ -871,6 +999,13 @@ function sanitizeRootAttrs(attrs: string): string {
       //
       // ⚠️ **要往前走一步** —— 名字可能是空的(比如 `=value` 这种畸形)
       // ⇒ 不走就原地打转(死循环)
+      //
+      // ⚠️ **停在 `/` 上的**(名字后面跟的是斜杠)⇒ 那是分隔符 ⇒ 丢掉斜杠继续
+      if (attrs[j] === '/') {
+        out += attrs.slice(i, j);
+        i = j + 1;
+        continue;
+      }
       const next = Math.max(j, nameStart + 1);
       out += attrs.slice(i, next);
       i = next;
@@ -878,7 +1013,7 @@ function sanitizeRootAttrs(attrs: string): string {
     }
     // ---- 4. 值 ---- 三种写法:双引号 / 单引号 / 不带引号
     const v = readAttrValue(attrs, k + 1);
-    if (isTaintedRootAttr(name, v.value)) {
+    if (isTaintedAttr(name, v.value, rootTag)) {
       // 删掉这条属性 —— 连它**前面的空白**一起去掉(免得留下双空格)
       //
       // ⚠️ 删掉的是「这条属性前面那一段空白」—— 空白本身留着无害,
@@ -926,7 +1061,7 @@ function readAttrValue(attrs: string, start: number): { value: string; end: numb
  * @param name  属性名(原样,未小写化 —— 事件属性不区分大小写,别的要)
  * @param value 属性值(引号里的内容)
  */
-function isTaintedRootAttr(name: string, value: string): boolean {
+function isTaintedAttr(name: string, value: string, rootTag = false): boolean {
   const lower = name.toLowerCase();
   // 事件属性 —— `onload` / `onfocus` / `onclick` …(带引号与不带引号都算)
   if (lower.startsWith('on')) return true;
@@ -943,7 +1078,15 @@ function isTaintedRootAttr(name: string, value: string): boolean {
   // SMIL 动画的时间线属性 —— 整个去掉(理由见 sanitizeIcon 那段注释)
   if (lower === 'values' || lower === 'to' || lower === 'from' || lower === 'by') return true;
   // `style` 属性里的外链 url() —— 页内的 url(#g) 留着
-  if (lower === 'style' && stripExternalUrls(value) !== value) return true;
+  //
+  // ⚠️ **只在根标签上整个去掉**(第 5 轮 review 的坑):
+  //   正文里 `style` 的值**可能带引号**(畸形但常见的 `style="fill:url("https://…")"`)
+  //   ⇒ 属性扫描读到第一个引号就停 ⇒ 剩下的 `https://…` 变成「野属性」
+  //   ⇒ **载荷会活下来**(实测:`<rect style="fill:url("https://evil.example/x")"/>`
+  //   消毒后仍留着 `evil.example`)。
+  //   ⇒ 正文里**不动 style 属性** —— 外层那个 `stripExternalUrls` 会把
+  //   `url(...)` 换成 `url()`(它认得带引号的那种)⇒ 载荷照样没了。
+  if (rootTag && lower === 'style' && stripExternalUrls(value) !== value) return true;
   return false;
 }
 
@@ -1083,7 +1226,7 @@ export function sanitizeSvgBody(body: string): string {
  *   外部消费方** ⇒ 存储型 XSS。
  *
  * ⇒ 消毒要覆盖**根标签** ⇒ 这一层把根标签的属性也过一遍
- *   (`sanitizeRootAttrs`),正文那一套照旧(`sanitizeIcon`)。
+ *   (`sanitizeAttrs`),正文那一套照旧(`sanitizeIcon`)。
  *
  * ⚠️ **形状不许变**:根标签上保留下来的属性**逐字节保留**
  *   (`xmlns` / `viewBox` / `width` / `height` / `fill` / `stroke` / `class` /
@@ -1103,7 +1246,7 @@ export function sanitizeSvgDoc(text: string): string {
   const tagStart = open.index;
   const tagEnd = tagStart + tag.length; // `>` 的后面 —— 正文的起点
   const attrs = tag.slice(tag.match(/^<svg\b/i)![0].length, tag.lastIndexOf('>')).trim();
-  const cleanAttrs = sanitizeRootAttrs(attrs);
+  const cleanAttrs = sanitizeAttrs(attrs, true);
   // 换掉根标签 —— 别的部分一个字不动
   const newTag = `<svg${cleanAttrs ? ' ' + cleanAttrs : ''}>`;
   // ⚠️ **位置要照着原文算** —— 换过的根标签长度不一样了

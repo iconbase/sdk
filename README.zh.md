@@ -279,8 +279,21 @@ aws:ecs#(macaron)             那一枚用马卡龙配色
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-流水线编二进制(Linux、macOS、Windows)挂到 release、发 crates.io、发 npm。
-前两样只要仓自带的令牌;npm 要 `NPM_TOKEN` 这个 secret。一次发版不必三样都齐。
+流水线编二进制(Linux、macOS、Windows)挂到 release。npm 由另一个工作流
+(`publish-npm.yml`)走 **OIDC 可信发布**:**不要 `NPM_TOKEN`**,也不用长期令牌 ——
+GitHub 递一张短命的 OIDC 令牌,npm 拿它换一张一次性的发布令牌。
+前提是 npm 那边把这个仓与那个工作流配成 `@iconbase/cli` 的可信发布者;工作流本身一个 secret 都不用。
+
+crates.io **没接上**:`release.yml` 只在仓里配了 `CARGO_REGISTRY_TOKEN` 的情况下才发 crate,
+而这个仓**一个 secret 都没配** ⇒ 那一步**静悄悄地跳过** ⇒ crate 到不了 crates.io。
+0.6.6 就是这么**手工**发的(用本机的 `~/.cargo/credentials.toml`)。
+
+⇒ 今天打一个标签真正拿到的是:npm 包(OIDC;前提是 npm 那边的可信发布者配好了)与二进制。
+crate 还得手工发;GitHub release 页面**不保证有** —— 只要有一个二进制任务没跑完
+(macOS 那两个在抢稀缺的 macOS runner),整个 release job 就被跳过。
+
+整条发版链条(GitHub Release、crates.io、npm)正在重做,见
+[iconbase/mneme#38](https://github.com/iconbase/mneme/issues/38)。
 
 ## 许可
 

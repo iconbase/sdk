@@ -297,9 +297,24 @@ Tag `v<version>`:
 git tag v0.2.0 && git push origin v0.2.0
 ```
 
-The pipeline builds the binaries (Linux, macOS, Windows), attaches them to the GitHub release,
-publishes to crates.io and publishes to npm. The first two need nothing but the repository's own
-token; npm needs an `NPM_TOKEN` secret. A release does not have to ship all three.
+The pipeline builds the binaries (Linux, macOS, Windows) and attaches them to the GitHub release.
+npm is published by a second workflow (`publish-npm.yml`) through **OIDC trusted publishing**:
+there is no `NPM_TOKEN` secret and no long-lived token — GitHub hands npm a short-lived OIDC
+token and npm exchanges it for a one-off publish token. The npm side has to list this repository
+and that workflow as a trusted publisher for `@iconbase/cli`; the workflow itself needs no secret.
+
+crates.io is **not** wired up. `release.yml` only publishes the crate when the repository has a
+`CARGO_REGISTRY_TOKEN` secret, and this repository has **no secrets configured** — so that step
+is skipped silently and the crate never reaches crates.io from CI. Version 0.6.6 was published
+by hand from a local `~/.cargo/credentials.toml` for exactly that reason.
+
+⇒ What a tag push actually gives you today: the npm package (OIDC; only if the trusted publisher
+is set up on the npm side) and the binaries. The crate still has to be published by hand, and
+the GitHub release page is not guaranteed — it is skipped whenever one of the binary jobs does
+not finish (the macOS ones compete for scarce macOS runners).
+
+The whole release chain — GitHub Release, crates.io and npm — is being reworked; see
+[iconbase/mneme#38](https://github.com/iconbase/mneme/issues/38).
 
 ## License
 

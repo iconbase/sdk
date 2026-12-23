@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.6.7 — 2026-12-24
+
+The sanitiser side of the fifth review round — two holes that let an executable payload
+through the public API.
+
+### Fixed
+
+- **Attributes separated by `/` are now caught** — `<svg …/onload="alert(1)">` and
+  `<a/onclick=…>` slipped through: the HTML tokenizer treats `/` as an attribute separator,
+  so `onload` really *is* an attribute (measured in Chrome: the root svg's load event fires
+  with no user interaction). The root-tag scanner used to read `/onload` as the *name*, so
+  the "name starts with `on`" rule never matched; the body rules required whitespace before
+  the name, and `/` is not whitespace.
+  ⇒ Attributes are now scanned **inside the tags** (a hand-written scanner, quote-aware),
+  which is also why `title="a/onload=1"` and prose containing `/onload=2` are left untouched.
+- **Namespace-prefixed elements are now caught** — `<svg:script>alert(1)</svg:script>` passed
+  the literal-name blacklist. The name is bound to the SVG namespace, so it is still a script
+  element (measured: it executes when Chrome parses the SVG as XML).
+- Real icons are **unchanged**: all 18,795 of them still come out byte-identical.
+
+### Verified
+
+240 SDK tests (6 new) · **77/77 golden** · **78/78 parity**
+
+
 ## 0.6.6 — 2026-12-21
 
 The SDK side of the fourth review round.

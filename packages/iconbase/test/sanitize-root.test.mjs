@@ -179,3 +179,80 @@ test('xml:base 要剥掉 —— 它会改相对地址的解析基准', () => {
   const clean = throughDataUri(evil);
   assert.ok(!/xml:base/.test(clean), 'xml:base 不该留着');
 });
+
+// ---------------------------------------------------------------- `/` 分隔的属性
+//
+// ⚠️ **第 5 轮 review 查出来的洞**(浏览器实测过,不是猜的):
+//   HTML 分词器把 `/` 当**属性分隔符** ⇒ `<svg …/onload="alert(1)">` 里的
+//   `onload` **是真属性** —— Chrome 里 root svg 的 load 事件**自动触发**
+//   (不需要任何用户交互)⇒ 公开 API 回显它 = 存储型 XSS。
+//   ⇒ 以前属性名扫描把 `/` 吃进了名字(`/onload`)⇒ 「名字以 on 开头」的判据落空。
+//
+// ⚠️ **正文里也一样**:`<a/onclick=…>` / `<animate/onbegin="alert(1)" …>`
+//   —— 正文那几条正则要求属性前面是**空白**,`/` 不是空白 ⇒ 漏。
+test('根标签:`/` 分隔的事件属性要挡住', () => {
+  for (const frag of [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/onload="alert(1)"><rect/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" /onload="alert(1)"><rect/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/onload=alert(1)><rect/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/onclick="alert(1)"><rect/></svg>',
+  ]) {
+    const clean = throughDataUri(frag);
+    assert.ok(!/\son[a-z]+\s*=/i.test(clean), `不该留下事件属性:${frag}`);
+    assert.ok(!/alert\(1\)/.test(clean), `载荷不该在:${frag}`);
+  }
+});
+
+test('根标签:`/` 分隔的外链 href 也要挡', () => {
+  const evil = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/href="https://evil.example/x"><rect/></svg>';
+  const clean = throughDataUri(evil);
+  assert.ok(!/evil\.example/.test(clean), '那个地址不该留着');
+  assert.ok(!/javascript:/i.test(clean), 'javascript: 不该留着');
+});
+
+test('正文:`/` 分隔的事件属性要挡住', () => {
+  for (const frag of [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><a/onclick="alert(1)">x</a></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><animate/onbegin="alert(1)" attributeName="opacity" dur="1s"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect onclick="alert(1)"/></svg>',
+  ]) {
+    const clean = throughDataUri(frag);
+    assert.ok(!/onclick|onbegin/i.test(clean), `不该留下事件属性:${frag}`);
+    assert.ok(!/alert\(1\)/.test(clean), `载荷不该在:${frag}`);
+  }
+});
+
+test('`/` 分隔的写法不能误伤:属性值里的斜杠与文本都不动', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    '<rect title="a/onload=1" fill="currentColor"/><text>路径 /onload=2 不是属性</text></svg>';
+  const clean = throughDataUri(svg);
+  assert.match(clean, /title="a\/onload=1"/, '属性值里的斜杠不该被动');
+  assert.match(clean, /\/onload=2 不是属性/, '正文里的斜杠不该被动');
+});
+
+// ---------------------------------------------------------------- 命名空间前缀
+//
+// ⚠️ **第 5 轮 review 查出来的洞**:`<svg:script>` —— 元素名绑到 SVG 命名空间
+//   ⇒ 它**仍是脚本元素**(Chrome 以 XML 解析该 SVG 时实测执行了)
+//   ⇒ 黑名单只认字面名 `<script>` 的话,加个前缀就绕开了。
+test('命名空间前缀的元素要挡住 —— svg:script / s:script', () => {
+  for (const tag of ['svg:script', 's:script', 'svg:foreignObject', 's:iframe', 'svg:handler']) {
+    const evil =
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" ` +
+      `xmlns:s="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
+      `<${tag}>alert(1)</${tag}><rect/></svg>`;
+    const clean = throughDataUri(evil);
+    assert.ok(!new RegExp(`<${tag.split(':')[1]}`, 'i').test(clean), `${tag} 不该留在产物里`);
+    assert.ok(!/alert\(1\)/.test(clean), `${tag} 的载荷不该在`);
+  }
+});
+
+test('命名空间前缀挡掉之后,普通标签一个字都不动', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
+    '<svg:rect x="1" y="1" width="20" height="20"/></svg>';
+  const clean = throughDataUri(svg);
+  assert.match(clean, /<svg:rect/, '带前缀的正常元素要留着');
+  assert.match(clean, /x="1"/, '它的属性也要留着');
+});
